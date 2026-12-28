@@ -1,0 +1,91 @@
+'use strict';
+
+// Every word that reaches the face. The game itself tells us nothing but the
+// score and the lives; this turns that into the lines the view has, so the
+// numbers on screen always agree with the numbers in the game.
+//
+// The board is the only thing here that the game does not own: three rows of
+// initials and scores, and the typing line that fills them in.
+
+var board = require('./board');
+
+var VERSION = '1.7.1';
+
+function pad(value) {
+    var text = String(Math.max(0, Math.floor(value || 0)));
+    while (text.length < 5) text = '0' + text;
+    return text;
+}
+
+// 'ACE  05470' - the initials first, because the score is the thing you read
+// second and the name is the thing you look for.
+function row(value) {
+    return value.initials + '   ' + pad(value.score);
+}
+
+function rows(vm, list) {
+    var scores = board.rows(list);
+    for (var i = 0; i < board.TOP; i++) {
+        vm['b' + (i + 1)] = scores[i] ? row(scores[i]) : '';
+    }
+    return vm;
+}
+
+// `paused` is the skill's, not the game's: the game does not know it has been
+// stopped, it just stops being stepped. `entry` is the initials being typed, and
+// `scores` is the board as it stands.
+function hud(g, opts) {
+    var o = opts || {};
+    var vm = {
+        score: 'SCORE ' + pad(g.score),
+        title: '',
+        sub: '',
+        hint: '',
+        initials: '',
+        b1: '',
+        b2: '',
+        b3: '',
+        version: VERSION
+    };
+
+    if (o.entry) {
+        vm.title = 'NEW HIGH SCORE';
+        vm.sub = 'SCORE ' + pad(g.score);
+        vm.initials = board.marks(o.entry);
+        vm.hint = 'Tap for the next letter \u00b7 hold to keep it';
+        return vm;
+    }
+
+    if (g.status === 'ready') {
+        vm.title = 'METEROIDS';
+        rows(vm, o.scores);
+        vm.sub = (o.scores && o.scores.length) ? 'HIGH SCORES' : 'Shoot the rocks before they reach me';
+        vm.hint = 'Touch to start';
+        return vm;
+    }
+
+    if (g.status === 'over') {
+        vm.title = 'GAME OVER';
+        rows(vm, o.scores);
+        vm.sub = 'SCORE ' + pad(g.score) + (g.newBest ? ' \u00b7 NEW BEST' : '');
+        vm.hint = 'Touch to play again';
+        return vm;
+    }
+
+    if (o.paused) {
+        vm.title = 'PAUSED';
+        vm.sub = 'Swipe down again to leave';
+        vm.hint = 'Touch to keep playing';
+        return vm;
+    }
+
+    vm.hint = 'Tap to fire';
+    return vm;
+}
+
+module.exports = {
+    VERSION: VERSION,
+    hud: hud,
+    pad: pad,
+    row: row
+};

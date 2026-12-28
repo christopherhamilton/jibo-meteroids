@@ -1,0 +1,1209 @@
+'use strict';
+
+// Plays Jibo Meteroids on Node against SDK doubles, so a bad component id, a
+// shot that never lands or a rock that never splits fails here instead of on
+// the robot.
+//
+//   node tools/simulate.js
+//
+// Two halves: the game's own numbers first (no PIXI, no clock, a whole game in
+// a millisecond), then the skill on a fake stage - the title, the touch strip,
+// the drawing, the loop and the high score.
+
+const Module = require('module');
+const path = require('path');
+const fs = require('fs');
+
+const ROOT = path.join(__dirname, '..');
+const SKILL = path.join(ROOT, 'meteroids');
+const STORE = '/opt/jibo/Knowledge/jibo-meteroids';
+
+const game = require(path.join(SKILL, 'game.js'));
+const board = require(path.join(SKILL, 'board.js'));
+const screens = require(path.join(SKILL, 'screens.js'));
+
+const failures = [];
+let passed = 0;
+
+function check(name, fn) {
+    try {
+        fn();
+        passed++;
+        console.log('ok   ' + name);
+    } catch (error) {
+        failures.push(name + ': ' + error.message);
+        console.log('FAIL ' + name + ' -- ' + error.message);
+    }
+}
+
+function want(condition, message) {
+    if (!condition) throw new Error(message);
+}
+
+// ---- the game's own numbers ----------------------------------------------
+
+// A wave is a stream: one rock leaves at once and the rest follow about a third of
+// a second apart, so anything that wants the whole wave on screen lets the clock run.
+function clean(seed) {
+    const g = game.create({ seed: seed || 7 });
+    game.startGame(g, 0);
+    for (let now = 16; now <= 2000; now += 16) game.step(g, 16, now);
+    g.events = [];
+    return g;
+}
+
+function rock(size, x, y, vx, vy) {
+    return {
+        id: 900 + size, size: size, r: game.SIZES[size].r,
+        x: x, y: y, vx: vx || 0, vy: vy || 0, rot: 0, spin: 0, shape: 0
+    };
+}
+
+check('a touch starts a game', () => {
+    const g = game.create({ seed: 7 });
+    want(g.status === 'ready', 'a new game does not begin at ready');
+    want(g.rocks.length === 0, 'the title screen already has rocks on it');
+    const what = game.tap(g, 1000);
+    want(what === 'start', 'the first touch answered "' + what + '" instead of start');
+    want(g.status === 'playing', 'the first touch did not start the game');
+    want(g.wave === 1, 'the first wave is ' + g.wave);
+    want(g.rocks.length === 1, 'wave one opened with ' + g.rocks.length + ' rocks at once, not 1');
+    for (let now = 1016; now <= 2000; now += 16) game.step(g, 16, now);
+    want(g.rocks.length === 3, 'wave one came to ' + g.rocks.length + ' rocks, not 3');
+    want(g.lives === 3, 'he starts with ' + g.lives + ' lives');
+    want(g.score === 0, 'the score starts at ' + g.score);
+    want(g.events.some((e) => e.type === 'wave'), 'nothing announced the wave');
+});
+
+function headingOff(rock) {
+    const toShip = Math.atan2(game.SHIP_Y - rock.y, game.SHIP_X - rock.x);
+    const heading = Math.atan2(rock.vy, rock.vx);
+    return Math.abs(Math.atan2(Math.sin(toShip - heading), Math.cos(toShip - heading)));
+}
+
+check('every rock swoops in and ends up aimed at him', () => {
+    const g = clean(11);
+    g.rocks.forEach((r) => {
+        want(r.vy > 0, 'a rock is not falling: vy ' + r.vy.toFixed(1));
+        const speed = Math.sqrt(r.vx * r.vx + r.vy * r.vy);
+        if (r.curlLeft > 0) {
+            want(Math.abs(r.curl) > 0.1, 'a rock is curling at ' + r.curl.toFixed(2) + ' rad/s');
+            return;
+        }
+        const off = headingOff(r);
+        want(off < 0.6, 'a spent rock is ' + Math.round(off * 57) + ' degrees off the ship');
+        const now = Math.sqrt(r.vx * r.vx + r.vy * r.vy);
+        want(Math.abs(now - speed) < 0.001, 'the curl changed a rock\'s speed');
+    });
+
+    // The arc has to be a real one: the heading a rock enters on is well off the
+    // line to him, and the curl brings it onto that line without changing speed.
+    const one = game.create({ seed: 5 });
+    game.startGame(one, 0);
+    const fresh = one.rocks[0];
+    const entryOff = headingOff(fresh);
+    const entrySpeed = Math.sqrt(fresh.vx * fresh.vx + fresh.vy * fresh.vy);
+    want(entryOff > 0.4, 'a rock enters only ' + Math.round(entryOff * 57) + ' degrees off the line, so there is no swoop');
+    for (let n = 16; n < 3000; n += 16) game.step(one, 16, n);
+    want(fresh.curlLeft <= 0, 'the curl never expires');
+    want(headingOff(fresh) < 0.4, 'after the swoop the rock is ' + Math.round(headingOff(fresh) * 57) + ' degrees off him');
+    const settled = Math.sqrt(fresh.vx * fresh.vx + fresh.vy * fresh.vy);
+    want(Math.abs(settled - entrySpeed) < entrySpeed * 0.001, 'the swoop sped a rock up: ' + entrySpeed.toFixed(1) + ' -> ' + settled.toFixed(1));
+});
+
+check('the sky is random, not a row', () => {
+    const g = clean(21);
+    let now = 4000;
+    const xs = [];
+    const ys = [];
+    const sizes = [];
+    const arrivals = [];
+    for (let w = 1; w <= 14; w++) {
+        const first = g.rocks[0];
+        xs.push(first.x); ys.push(first.y); sizes.push(first.size); arrivals.push(now);
+        g.queue.forEach((q) => {
+            xs.push(q.x); ys.push(q.y); sizes.push(q.size); arrivals.push(q.at);
+        });
+        g.rocks = [];
+        g.queue = [];
+        while (g.wave <= w && now < 60000) { now += 16; game.step(g, 16, now); }
+    }
+
+    const sides = xs.filter((x) => x < 0 || x > game.WIDTH).length;
+    want(sides >= 2, sides + ' rocks came in from a side edge in fourteen waves');
+    const spread = Math.max(...xs) - Math.min(...xs);
+    want(spread > 600, 'every rock enters within ' + Math.round(spread) + ' px of the last');
+
+    arrivals.sort((a, b) => a - b);
+    const steps = arrivals.slice(1).map((t, i) => t - arrivals[i]).filter((d) => d > 1);
+    const fast = Math.min(...steps);
+    const slow = Math.max(...steps);
+    want(slow > fast * 1.4, 'every rock arrives ' + Math.round(fast) + ' ms after the last: a metronome');
+
+    want(new Set(sizes).size > 1, 'every rock in fourteen waves arrived the same size');
+});
+
+check('the rocks are not all one shape', () => {
+    const field = require(path.join(SKILL, 'field.js'));
+    want(field.SHAPE_COUNT === game.SHAPE_COUNT,
+        'field draws ' + field.SHAPE_COUNT + ' outlines, the game picks from ' + game.SHAPE_COUNT);
+    want(game.SHAPE_COUNT >= 5, 'only ' + game.SHAPE_COUNT + ' outlines per size: three silhouettes again');
+    [3, 2, 1].forEach((size) => {
+        const outlines = field.SHAPES[size] || [];
+        want(outlines.length === game.SHAPE_COUNT, 'size ' + size + ' has ' + outlines.length + ' outlines');
+        outlines.forEach((o, i) => {
+            want(o.length >= 6, 'outline ' + i + ' of size ' + size + ' has ' + o.length + ' corners');
+        });
+        const corners = new Set(outlines.map((o) => o.length));
+        want(corners.size >= 3, 'every size ' + size + ' outline has ' + Array.from(corners).join('/') +
+            ' corners: one silhouette at six radii');
+        // Two outlines of one size must differ in shape, not just be the same one rotated.
+        const a = outlines[0].map((p) => Math.sqrt(p.x * p.x + p.y * p.y));
+        const b = outlines[1].map((p) => Math.sqrt(p.x * p.x + p.y * p.y));
+        const differs = a.length !== b.length || a.some((v, i) => Math.abs(v - b[i]) > 0.05);
+        want(differs, 'outlines 0 and 1 of size ' + size + ' are the same rock');
+    });
+
+    // And the game only ever asks for an outline that exists.
+    const g = clean(9);
+    g.invulnUntil = 1e12;
+    const wanted = new Set();
+    let now = 4000;
+    for (let n = 0; n < 60 * 200 && g.wave < 10; n++) {
+        now += 16;
+        game.step(g, 16, now);
+        g.rocks.forEach((r) => wanted.add(r.shape));
+    }
+    const over = Array.from(wanted).filter((i) => i >= game.SHAPE_COUNT || i < 0);
+    want(!over.length, 'the game asked for shape ' + over.join(', ') + ' of ' + game.SHAPE_COUNT);
+    want(wanted.size > 3, wanted.size + ' shape indices in ten waves: a sky of lookalikes');
+});
+
+check('a wave holds more than one size of rock', () => {
+    const g = clean(41);
+    g.invulnUntil = 1e12;
+    let now = 4000;
+    const fresh = [];
+    g.rocks.forEach((r) => { r.seen = true; fresh.push({ wave: 1, size: r.size, r: r.r }); });
+    for (let n = 0; n < 60 * 240 && g.wave < 12; n++) {
+        now += 16;
+        game.step(g, 16, now);
+        g.rocks.forEach((r) => {
+            if (r.seen || !(r.curlLeft > 0)) return;   // entries only, never break debris
+            r.seen = true;
+            fresh.push({ wave: g.wave, size: r.size, r: r.r });
+        });
+    }
+
+    const one = fresh.filter((f) => f.wave === 1);
+    want(one.length >= 3, 'wave one only showed ' + one.length + ' rocks');
+    want(one.every((f) => f.size === 3), 'wave one already mixes sizes: ' +
+        one.map((f) => f.size).join(', '));
+
+    const early = fresh.filter((f) => f.wave <= 6);
+    const kinds = new Set(early.map((f) => f.size));
+    want(kinds.size > 1, 'six waves of ' + early.length + ' entries arrived all size ' + Array.from(kinds).join('/'));
+    want(fresh.some((f) => f.size < 3), 'no medium or pebble ever entered on its own');
+
+    [3, 2, 1].forEach((size) => {
+        const radii = fresh.filter((f) => f.size === size).map((f) => f.r);
+        if (radii.length < 3) return;
+        const spread = Math.max.apply(null, radii) / Math.min.apply(null, radii);
+        want(spread > 1.14, 'every size ' + size + ' rock is ' + Math.round(spread * 100) / 100 +
+            'x the last: identical boulders');
+    });
+});
+
+check('the rocks do not all fall at one rate', () => {
+    const g = clean(33);
+    let now = 4000;
+    g.invulnUntil = 1e12;              // measure the sky, do not play it
+    const shares = [];
+    const share = (r) => Math.sqrt(r.vx * r.vx + r.vy * r.vy) / (game.SIZES[r.size].speed * g.speed);
+    // clean() has already let wave one arrive, so those rocks are the first sample.
+    g.rocks.forEach((r) => { r.seen = true; shares.push({ wave: 1, share: share(r) }); });
+    let last = 1;
+    for (let n = 0; n < 60 * 240 && last < 14; n++) {
+        now += 16;
+        game.step(g, 16, now);
+        if (g.wave !== last) last = g.wave;
+        g.rocks.forEach((r) => {
+            if (r.seen || !(r.curlLeft > 0)) return;   // only the fresh ones, not debris
+            r.seen = true;
+            shares.push({ wave: g.wave, share: share(r) });
+        });
+    }
+
+    const waveOne = shares.filter((s) => s.wave === 1).map((s) => s.share);
+    want(waveOne.length >= 3, 'wave one only showed ' + waveOne.length + ' rocks');
+    want(Math.max(...waveOne) - Math.min(...waveOne) < 0.2,
+        'wave one already mixes speeds: ' + Math.min(...waveOne).toFixed(2) + 'x to ' + Math.max(...waveOne).toFixed(2) + 'x');
+
+    const late = shares.filter((s) => s.wave >= 6).map((s) => s.share);
+    want(late.length >= 20, 'only ' + late.length + ' rocks by wave six');
+    const slow = Math.min(...late);
+    const fast = Math.max(...late);
+    want(slow < 0.8, 'the slowest rock after wave six still runs at ' + slow.toFixed(2) + 'x the wave');
+    want(fast > 1.2, 'the fastest rock after wave six only runs at ' + fast.toFixed(2) + 'x the wave');
+    want(slow > 0.4 && fast < 1.6, 'the mix runs ' + slow.toFixed(2) + 'x to ' + fast.toFixed(2) + 'x, outside 0.45-1.55');
+});
+
+check('every piece of a break falls', () => {
+    // A piece thrown upward with enough speed used to out-climb the downward bias,
+    // leave the top of the screen and never come back. The wave only clears when the
+    // sky is empty, so that one piece stalled the whole game - and the bit of the
+    // code that did it was debris, which no other step looks at.
+    const g = game.create({ seed: 4 });
+    let now = 1000;
+    game.startGame(g, now);
+    const seen = new Set(g.rocks.map((r) => r.id));
+    let pieces = 0;
+    for (let n = 0; n < 60 * 400 && g.status === 'playing'; n++) {
+        now += 16;
+        if (g.rocks.length) game.tap(g, now);
+        game.step(g, 16, now);
+        for (const r of g.rocks) {
+            if (seen.has(r.id)) continue;
+            seen.add(r.id);
+            want(r.vy > 0, 'a new rock is climbing the screen: vy ' + r.vy.toFixed(1));
+            pieces++;
+        }
+    }
+    want(pieces > 20, 'only ' + pieces + ' rocks appeared, so nothing was broken');
+});
+
+check('a touch fires at the nearest rock', () => {
+    const g = clean(7);
+    g.rocks = [rock(3, game.SHIP_X - 360, 240), rock(2, game.SHIP_X + 200, 300)];
+    const what = game.tap(g, 5000);
+    want(what === 'shot', 'a touch during play answered "' + what + '"');
+    want(g.shots.length === 1, 'one touch made ' + g.shots.length + ' shots');
+    const away = g.ship.aim;
+    want(Math.abs(away + Math.PI / 2) > 0.2, 'the ship did not turn off vertical: ' + away.toFixed(2));
+    const near = g.rocks[1];
+    const hoped = Math.atan2(near.y - game.SHIP_Y, near.x - game.SHIP_X);
+    want(Math.abs(away - hoped) < 0.001, 'the ship aimed at ' + away.toFixed(3) + ', nearest rock is at ' + hoped.toFixed(3));
+});
+
+check('the trigger has a cool-down and a full screen of shots', () => {
+    const g = clean(7);
+    g.rocks = [rock(3, game.SHIP_X, 200)];
+    want(game.tap(g, 5000) === 'shot', 'the first shot did not fire');
+    want(game.tap(g, 5010) === '', 'a second shot fired 10ms later');
+    want(game.tap(g, 5150) === 'shot', 'the trigger was still cold 150ms later');
+    for (let i = 0; i < 12; i++) game.tap(g, 5200 + i * 200);
+    want(g.shots.length <= 5, 'he has ' + g.shots.length + ' shots in the air, over the limit of 5');
+});
+
+check('a hit splits a rock in two and scores', () => {
+    const g = clean(7);
+    g.rocks = [rock(3, game.SHIP_X, 300)];
+    let now = 4000;
+    want(game.tap(g, now) === 'shot', 'the shot did not fire');
+    for (let i = 0; i < 60 && g.rocks.length === 1; i++) game.step(g, 16, (now += 16));
+    want(g.score === 20, 'a large rock scored ' + g.score);
+    want(g.rocks.length === 2, 'the break left ' + g.rocks.length + ' pieces');
+    want(g.rocks.every((r) => r.size === 2), 'the pieces are not mediums');
+    want(g.events.some((e) => e.type === 'boom'), 'nothing announced the break');
+    want(g.best === 20, 'the best score did not follow the score: ' + g.best);
+
+    g.rocks = [rock(2, game.SHIP_X, 300)];
+    now += 1000;
+    game.tap(g, now);
+    for (let i = 0; i < 60 && g.rocks.length === 1; i++) game.step(g, 16, (now += 16));
+    want(g.score === 70, 'a medium rock came to ' + g.score + ', not 70');
+    want(g.rocks.every((r) => r.size === 1), 'a medium did not break into smalls');
+
+    g.rocks = [rock(1, game.SHIP_X, 300)];
+    now += 1000;
+    game.tap(g, now);
+    for (let i = 0; i < 60 && g.rocks.length === 1; i++) game.step(g, 16, (now += 16));
+    want(g.score === 170, 'a small rock came to ' + g.score + ', not 170');
+    want(g.rocks.length === 0, 'a small rock left ' + g.rocks.length + ' pieces');
+});
+
+check('a shot leaves the far rock alone', () => {
+    const g = clean(7);
+    const near = rock(3, game.SHIP_X - 300, 200);
+    const far = rock(3, game.SHIP_X + 300, 120);
+    near.id = 11;
+    far.id = 12;
+    g.rocks = [near, far];
+    let now = 4000;
+    game.tap(g, now);
+    for (let i = 0; i < 40 && g.score === 0; i++) game.step(g, 16, (now += 16));
+    want(g.score === 20, 'the shot never reached the near rock');
+    want(g.rocks.some((r) => r.id === 12), 'the shot took the far rock as well');
+});
+
+check('a rock reaching him costs a life, and then he is safe for a moment', () => {
+    const g = clean(7);
+    g.invulnUntil = 0;
+    g.rocks = [rock(3, game.SHIP_X, game.SHIP_Y, 0, 0)];
+    let now = 4000;
+    game.step(g, 16, now);
+    want(g.lives === 2, 'a rock on top of him left ' + g.lives + ' lives');
+    want(g.status === 'playing', 'one hit ended the game');
+    want(g.invulnUntil > now, 'he is not invulnerable after a hit');
+    g.rocks = [rock(3, game.SHIP_X, game.SHIP_Y, 0, 0)];
+    game.step(g, 16, now + 100);
+    want(g.lives === 2, 'a second rock hit him while he was still blinking');
+    want(g.rocks.length === 1, 'the rock that should have been ignored was taken off the screen');
+});
+
+check('three hits and the game is over, with the score kept', () => {
+    const g = clean(7);
+    g.score = 340;
+    g.best = 340;
+    let now = 4000;
+    for (let life = 0; life < 3; life++) {
+        g.invulnUntil = 0;
+        g.rocks = [rock(1, game.SHIP_X, game.SHIP_Y, 0, 0)];
+        game.step(g, 16, now);
+        now += 2000;
+    }
+    want(g.status === 'over', 'the game is still ' + g.status + ' after three hits');
+    want(g.lives === 0, 'he has ' + g.lives + ' lives left at the end');
+    want(g.best === 340, 'the best score came out as ' + g.best);
+    const over = g.events.filter((e) => e.type === 'over');
+    want(over.length === 1, 'the end was announced ' + over.length + ' times');
+    want(over[0].score === 340, 'the end screen was told ' + over[0].score);
+});
+
+check('a touch too soon after the end does nothing, then a new game', () => {
+    const g = clean(7);
+    g.score = 500;
+    g.best = 500;
+    g.lives = 1;
+    g.invulnUntil = 0;
+    g.rocks = [rock(1, game.SHIP_X, game.SHIP_Y, 0, 0)];
+    const over = 4000;
+    game.step(g, 16, over);
+    want(g.status === 'over', 'the game did not end: ' + g.status);
+    want(game.tap(g, over + 100) === '', 'a touch 100ms after the end restarted the game');
+    want(g.status === 'over', 'the game restarted inside the quiet moment');
+    const what = game.tap(g, over + game.OVER_GAP + 50);
+    want(what === 'start', 'the touch after the quiet moment answered "' + what + '"');
+    want(g.score === 0 && g.lives === 3 && g.wave === 1, 'the new game did not start clean');
+    want(g.best === 500, 'the best score was lost: ' + g.best);
+});
+
+check('the sky clears and the next batch is bigger, after a breath', () => {
+    const g = clean(7);
+    let now = 4000;
+    g.rocks = [];
+    game.step(g, 16, now);
+    want(g.nextAt > now, 'there is no wait at all before the next batch');
+    const waited = g.nextAt - now;
+    want(waited >= game.WAVE_GAP && waited <= game.WAVE_GAP * 1.26,
+        'the wait before the next batch is ' + Math.round(waited) + ' ms');
+    want(waited < 400, 'the wait before the next batch is ' + Math.round(waited) +
+        ' ms, which is a rest, not a breath');
+    while (g.wave === 1 && now < 20000) { now += 16; game.step(g, 16, now); }
+    want(g.wave === 2, 'the second wave is wave ' + g.wave);
+    want(g.rocks.length === 1, 'wave two put ' + g.rocks.length + ' rocks out at once, not 1');
+    for (let i = 0; i < 200; i++) { now += 16; game.step(g, 16, now); }
+    want(g.rocks.length === 4, 'wave two came to ' + g.rocks.length + ' rocks, not 4');
+    for (let i = 0; i < 400; i++) { g.rocks = []; g.queue = []; now += game.WAVE_GAP * 1.3 + 20; game.step(g, 16, now); }
+    want(g.wave > 8, 'the waves stopped at ' + g.wave);
+    want(g.rocks.length <= game.WAVE_MAX, 'a late wave has ' + g.rocks.length + ' rocks, over the cap of ' + game.WAVE_MAX);
+    want(g.speed > 1.5, 'wave ' + g.wave + ' runs at ' + g.speed.toFixed(2) + 'x, so nothing got faster');
+    want(g.speed <= 2.4, 'the speed ramp ran past its cap at ' + g.speed.toFixed(2) + 'x');
+});
+
+check('the ramp is gentle at the start and capped at the end', () => {
+    const g = clean(7);
+    let now = 4000;
+    want(g.speed === 1, 'wave one runs at ' + g.speed + 'x, not 1x');
+    const firstRock = g.rocks[0];
+    const firstReach = Math.sqrt(firstRock.vx * firstRock.vx + firstRock.vy * firstRock.vy);
+    let lateRock = null;
+    for (let i = 0; i < 60 && g.wave < 12; i++) {
+        g.rocks = [];
+        g.queue = [];
+        now += game.WAVE_GAP * 1.3 + 20;
+        game.step(g, 16, now);
+        if (g.wave >= 12 && g.rocks.length) lateRock = g.rocks[0];
+    }
+    want(!!lateRock, 'no rock appeared in sixty late waves');
+    const lateReach = Math.sqrt(lateRock.vx * lateRock.vx + lateRock.vy * lateRock.vy);
+    want(lateReach > firstReach * 1.5, 'a wave-' + g.wave + ' rock falls at ' + lateReach.toFixed(0) +
+        ' px/s and a wave-one rock at ' + firstReach.toFixed(0) + ', so the ramp is not reaching the rocks');
+    // A hit late in a game must not leave him blinking for longer than one early on.
+    g.wave = 12;
+    g.rocks = [];
+    g.invulnUntil = 0;
+    g.lives = 3;
+    g.rocks = [rock(3, game.SHIP_X, game.SHIP_Y, 0, 0)];
+    game.step(g, 16, now);
+    const late = g.invulnUntil - now;
+    want(late <= 1800 && late >= 700, 'a wave-12 hit leaves ' + late + ' ms of safety');
+});
+
+check('debris flies off and settles', () => {
+    const g = clean(7);
+    g.rocks = [rock(3, game.SHIP_X, 300)];
+    let now = 4000;
+    game.tap(g, now);
+    for (let i = 0; i < 60 && g.score === 0; i++) game.step(g, 16, (now += 16));
+    const pieces = g.rocks.slice();
+    want(pieces.length === 2, 'no debris to fly');
+    const spread = Math.abs(pieces[0].vx - pieces[1].vx) + Math.abs(pieces[0].vy - pieces[1].vy);
+    want(spread > 30, 'both pieces are going the same way: ' + spread.toFixed(1));
+    want(pieces.every((r) => r.vy > 0), 'a piece is drifting up and away instead of down');
+});
+
+// ---- the stage ------------------------------------------------------------
+
+class FakeGraphics {
+    constructor() {
+        this.children = [];
+        this.x = 0; this.y = 0; this.rotation = 0;
+        this.visible = true; this.alpha = 1;
+        this.interactive = false; this.buttonMode = false;
+        this.handlers = {};
+        this.calls = { lineStyle: 0, fill: 0, line: 0, circle: 0, rect: 0 };
+        this.parent = null;
+        this.destroyed = false;
+    }
+    lineStyle() { this.calls.lineStyle++; return this; }
+    beginFill() { this.calls.fill++; return this; }
+    drawRect() { this.calls.rect++; return this; }
+    drawRoundedRect() { this.calls.rect++; return this; }
+    drawCircle() { this.calls.circle++; return this; }
+    moveTo() { this.calls.line++; return this; }
+    lineTo() { this.calls.line++; return this; }
+    endFill() { return this; }
+    clear() { return this; }
+    on(name, fn) { this.handlers[name] = fn; return this; }
+    off() { return this; }
+    destroy() { this.destroyed = true; this.parent = null; }
+    fire(name) { if (this.handlers[name]) this.handlers[name]({ data: { global: { x: 0, y: 0 } } }); }
+}
+
+class FakeContainer {
+    constructor() {
+        this.children = [];
+        this.x = 0; this.y = 0;
+        this.parent = null;
+        this.destroyed = false;
+    }
+    addChild(child) {
+        this.children.push(child);
+        child.parent = this;
+        return child;
+    }
+    addChildAt(child, at) {
+        const index = Math.max(0, Math.min(at, this.children.length));
+        this.children.splice(index, 0, child);
+        child.parent = this;
+        return child;
+    }
+    removeChild(child) {
+        const at = this.children.indexOf(child);
+        if (at >= 0) this.children.splice(at, 1);
+        child.parent = null;
+        return child;
+    }
+    destroy() { this.destroyed = true; }
+}
+
+class FakeElement {
+    constructor() { this.actions = []; this.parentGroup = null; this._display = null; }
+    // The framework's Element owns its display: assigning one is what gives a
+    // plate a parentElement, and that is the thing the robot's hit test looks
+    // for. A double without this would let a broken zone() pass.
+    set display(plate) {
+        this._display = plate;
+        if (plate) plate.parentElement = this;
+    }
+    get display() { return this._display; }
+    addAction(action, data, clear, front, gesture) { this.actions.push({ action: action, data: data, gesture: gesture }); }
+    triggerActions(gesture) {
+        let answered = '';
+        this.actions.forEach((item) => {
+            if (item.action === 'callback' && item.gesture === gesture && item.data.callback) {
+                answered = item.data.callback();
+            }
+        });
+        return answered;
+    }
+}
+
+const calls = { speech: [], exits: 0 };
+
+class FakeView {
+    constructor(kind, config) {
+        this.components = {};
+        this.stage = new FakeContainer();
+        this.gestures = {};
+        const list = (config && config.componentConfigs) || [];
+        list.forEach((cfg) => {
+            const component = { id: cfg.id, text: '', component: cfg.id, display: { visible: true } };
+            this.components[cfg.id] = component;
+            this.stage.addChild(component);
+        });
+    }
+    addAction(type, data, clear, front, gesture) { this.gestures[gesture] = data; }
+    getComponentById(id) { return this.components[id] || null; }
+}
+
+let activeView = null;
+
+const jibo = {
+    settings: {},
+    face: {
+        views: {
+            createView(kind, config) {
+                return new FakeView(kind, config);
+            },
+            changeView(options, onComplete, onFail, onLoaded) {
+                if (options.addView) activeView = options.addView;
+                if (options.removeAll) activeView = null;
+                if (onLoaded) onLoaded();
+                if (onComplete) setTimeout(onComplete, 0);
+            },
+            ActionData: { CALLBACK: 'callback' },
+            Element: FakeElement,
+            GESTURE: { SWIPE_DOWN: 'swipe', SWIPE_UP: 'swipeUp', TAP: 'tap' },
+            TRANSITION: { IN: 'in', OUT: 'out', NONE: 'none' }
+        }
+    },
+    embodied: {
+        speech: {
+            speak(text) {
+                calls.speech.push(text);
+                return Promise.resolve();
+            },
+            stop() {}
+        }
+    },
+    tts: { stop() {} },
+    utils: { PathUtils: { getAssetUri: (name) => name } }
+};
+
+class BeSkill {
+    constructor() {
+        this.log = { info() {}, warn() {}, error() {} };
+    }
+    exit() { calls.exits++; }
+}
+
+const originalLoad = Module._load;
+Module._load = function (request) {
+    if (request === 'jibo') return jibo;
+    if (request === '@be/be-framework') return { BeSkill };
+    return originalLoad.apply(this, arguments);
+};
+
+global.PIXI = {
+    Graphics: FakeGraphics,
+    Container: FakeContainer,
+    Rectangle: class { constructor(x, y, w, h) { this.x = x; this.y = y; this.width = w; this.height = h; } }
+};
+
+global.document = {
+    createElement() { return { style: {}, appendChild() {}, addEventListener() {} }; },
+    body: { appendChild() {} }
+};
+
+// ---- the skill ------------------------------------------------------------
+
+fs.rmSync(STORE, { recursive: true, force: true });
+
+const Skill = require(path.join(SKILL, 'index.js'));
+
+let fakeNow = 1000000;
+let scored = 0;
+let typedName = '';
+
+function boot() {
+    const skill = new Skill();
+    skill.clock = () => fakeNow;
+    activeView = null;
+    skill.open({});
+    return skill;
+}
+
+function labels(view) {
+    return ['score', 'title', 'sub', 'hint', 'initials', 'b1', 'b2', 'b3']
+        .map((id) => String((view.getComponentById(id) || {}).text || ''));
+}
+
+// The last life, taken. `score` is whatever the round has made.
+function endRound(skill, score) {
+    skill.state.score = score;
+    skill.state.lives = 1;
+    skill.state.invulnUntil = 0;
+    skill.state.rocks = [{
+        id: 4343, size: 1, r: game.SIZES[1].r,
+        x: game.SHIP_X, y: game.SHIP_Y, vx: 0, vy: 0, rot: 0, spin: 0, shape: 0
+    }];
+    fakeNow += 16;
+    skill.advance(16);
+    return skill.state.status;
+}
+
+// Let the clock run without touching anything, which is how a letter is kept.
+function hold(skill, frames) {
+    for (let i = 0; i < frames; i++) { fakeNow += 16; skill.advance(16); }
+}
+
+// Every word on the face, whatever it is filed under, so a line that comes back
+// from the dead cannot hide behind a new id.
+function face(view) {
+    return Object.keys(view.components).map((id) => String(view.components[id].text || '')).join(' | ');
+}
+
+// The robot's own hit test: the topmost display under the finger, then the
+// element that owns it. A display with no element owns nothing.
+function tapAt(x, y) {
+    const kids = activeView.stage.children;
+    for (let at = kids.length - 1; at >= 0; at--) {
+        const kid = kids[at];
+        if (!kid || !kid.interactive || !kid.hitArea) continue;
+        const box = kid.hitArea;
+        if (x < kidHitX(kid, box) || y < kidHitY(kid, box)) continue;
+        if (x > kidHitX(kid, box) + box.width || y > kidHitY(kid, box) + box.height) continue;
+        if (!kid.parentElement) return false;
+        return kid.parentElement.triggerActions('tap');
+    }
+    return false;
+}
+
+function kidHitX(kid, box) { return (kid.x || 0) + box.x; }
+function kidHitY(kid, box) { return (kid.y || 0) + box.y; }
+
+const live = boot();
+
+check('he opens on the title screen', () => {
+    want(activeView, 'no view was created');
+    const [score, title, sub, hint] = labels(activeView);
+    want(title === 'METEROIDS', 'the title says "' + title + '"');
+    want(/SCORE 00000/.test(score), 'the score line says "' + score + '"');
+    want(!activeView.getComponentById('wave'), 'the face still has a wave counter on it');
+    want(sub.length > 0, 'there is nothing under the title');
+    want(/Touch to start/.test(hint), 'the hint says "' + hint + '"');
+    want(live.state.status === 'ready', 'the game is already ' + live.state.status);
+});
+
+check('the black sky is at the bottom and the words are over it', () => {
+    const kids = activeView.stage.children;
+    const firstLabel = kids.findIndex((kid) => kid && kid.component);
+    want(firstLabel > 0, 'nothing was drawn under the words');
+    const layerAt = kids.findIndex((kid) => kid instanceof FakeContainer);
+    want(layerAt === 1, 'the game layer sits at ' + layerAt + ', not 1');
+    const stripAt = kids.findIndex((kid) => kid && kid.hitArea);
+    want(stripAt === kids.length - 1, 'the touch strip is at ' + stripAt + ' of ' + kids.length + ', not on top');
+    want(!!kids[stripAt].parentElement, 'the touch strip has no framework element, so a finger would miss it');
+    want(kids[stripAt].calls.fill === 0 && kids[stripAt].calls.rect === 0,
+        'the touch strip draws something, so it covers the score');
+});
+
+check('the ship and three spare ships are drawn, no rocks yet', () => {
+    const layer = live.field.layer;
+    const graphics = layer.children;
+    want(graphics.length >= 4, 'the field has only ' + graphics.length + ' objects');
+    want(live.field.ship.visible, 'the ship is hidden on the title screen');
+    const shown = live.field.lives.filter((life) => life.visible).length;
+    want(shown === 3, 'the spare-ship row shows ' + shown);
+});
+
+check('a touch anywhere starts the game', () => {
+    fakeNow += 100;
+    const hit = tapAt(640, 300);
+    want(hit, 'a touch on the middle of the face hit nothing');
+    want(live.state.status === 'playing', 'the game is ' + live.state.status + ' after a touch');
+    const [, title, , hint] = labels(activeView);
+    want(!/WAVE/i.test(face(activeView)), 'the face announced a wave: "' + face(activeView) + '"');
+    want(title === '', 'the title is still on the face: "' + title + '"');
+    want(/Tap to fire/.test(hint), 'the hint says "' + hint + '"');
+    want(Object.keys(live.field.rocks).length === 1, 'the stage showed ' + Object.keys(live.field.rocks).length + ' rocks at once, not the one that starts a wave');
+    for (let i = 0; i < 90; i++) { fakeNow += 16; live.advance(16); }
+    want(Object.keys(live.field.rocks).length === 3, 'the rest of wave one never arrived: the stage shows ' + Object.keys(live.field.rocks).length);
+});
+
+check('the rocks come down the face', () => {
+    const rock = live.state.rocks[0];
+    const gfx = live.field.rocks[rock.id];
+    want(gfx, 'a rock has no drawing');
+    const before = gfx.y;
+    for (let i = 0; i < 30; i++) { fakeNow += 16; live.advance(16); }
+    want(gfx.y > before + 10, 'the rock did not move: ' + before + ' -> ' + gfx.y);
+    want(gfx.rotation !== 0, 'the rock is not turning');
+});
+
+check('a touch fires and the shot is drawn', () => {
+    fakeNow += 500;
+    const before = Object.keys(live.field.shots).length;
+    const what = tapAt(400, 400);
+    want(what === 'shot', 'the touch answered "' + what + '"');
+    want(Object.keys(live.field.shots).length === before + 1, 'the shot did not appear on the stage');
+    want(live.state.shots.length === 1, 'the game holds ' + live.state.shots.length + ' shots');
+});
+
+check('a rock breaks: score, shards and the shake', () => {
+    // Put one large rock straight above him and shoot it.
+    live.state.rocks = [{
+        id: 4242, size: 3, r: game.SIZES[3].r,
+        x: game.SHIP_X, y: 340, vx: 0, vy: 0, rot: 0, spin: 0, shape: 0
+    }];
+    fakeNow += 400;
+    tapAt(640, 100);
+    for (let i = 0; i < 60 && live.state.score === 0; i++) { fakeNow += 16; live.advance(16); }
+    want(live.state.score === 20, 'the break scored ' + live.state.score);
+    const shards = live.field.shards.filter((shard) => shard.live).length;
+    want(shards > 0, 'no shards were made');
+    want(live.field.shake >= 0, 'the shake went negative');
+    want(Object.keys(live.field.rocks).length === 2, 'the stage shows ' + Object.keys(live.field.rocks).length + ' pieces, not 2');
+    want(/SCORE 00020/.test(labels(activeView)[0]), 'the score line says "' + labels(activeView)[0] + '"');
+    for (let i = 0; i < 60; i++) { fakeNow += 16; live.advance(16); }
+    const left = live.field.shards.filter((shard) => shard.live).length;
+    want(left === 0, 'the shards never died: ' + left + ' still flying');
+});
+
+check('a game over that makes the board asks for a name', () => {
+    scored = live.state.score;
+    want(scored > 0, 'nothing has been scored going into the last life');
+    want(endRound(live, scored) === 'over', 'the game is ' + live.state.status + ' after the last hit');
+    const [, title, sub, hint, initials] = labels(activeView);
+    want(title === 'NEW HIGH SCORE', 'the title says "' + title + '"');
+    want(sub === 'SCORE ' + screens.pad(scored), 'the line under it says "' + sub + '"');
+    want(initials.indexOf('[') >= 0, 'the initials line says "' + initials + '", with no letter to change');
+    want(/Tap/.test(hint), 'the hint says "' + hint + '"');
+    want(!live.field.ship.visible, 'the ship is still on the face after the end');
+    want(calls.speech.length === 1, 'he said ' + calls.speech.length + ' things at the end');
+    want(/Game over/.test(calls.speech[0]), 'he said "' + calls.speech[0] + '"');
+    want(/initials/i.test(calls.speech[0]), 'he never asked for the name: "' + calls.speech[0] + '"');
+    // Nothing is on the disk yet: a score with no name on it must not reach the
+    // board, so a half-typed name cannot cost a round.
+    want(!fs.existsSync(path.join(STORE, 'score.json')),
+        'the score was written before the name was');
+});
+
+check('a tap walks the letter on, and a letter is kept by leaving it alone', () => {
+    want(!!live.entry, 'no name is being typed');
+    const first = labels(activeView)[4];
+    const what = tapAt(640, 500);
+    want(what === 'letter', 'a tap during typing answered "' + what + '"');
+    const after = labels(activeView)[4];
+    want(after !== first, 'the tap changed nothing: "' + after + '"');
+    want(after.indexOf('[') === 0, 'the caret left the first letter: "' + after + '"');
+    want(after.length === first.length, 'the letters line changed shape: "' + first + '" -> "' + after + '"');
+
+    // A second of stillness keeps the letter and moves the caret on.
+    hold(live, 70);
+    const moved = labels(activeView)[4];
+    want(moved.indexOf('[', 1) > 0, 'a held letter did not move the caret on: "' + moved + '"');
+    want(live.entry !== null, 'the name finished after two letters');
+});
+
+check('the third letter puts the round on the board', () => {
+    tapAt(640, 500);          // the middle letter, changed
+    hold(live, 70);           // kept, and the caret moves to the last one
+    const name = board.word(live.entry);
+    hold(live, 70);           // the third kept: that is the name
+    want(live.entry === null, 'the name is still being typed after three letters');
+    const [, title, sub, hint, initials, b1] = labels(activeView);
+    want(title === 'GAME OVER', 'the title says "' + title + '"');
+    want(initials === '', 'the typing line is still on the face: "' + initials + '"');
+    want(sub.indexOf('SCORE ' + screens.pad(scored)) >= 0, 'the line under it says "' + sub + '"');
+    want(/play again/.test(hint), 'the hint says "' + hint + '"');
+    want(b1 === screens.row({ initials: name, score: scored }),
+        'the board shows "' + b1 + '" instead of "' + screens.row({ initials: name, score: scored }) + '"');
+    typedName = name;
+
+    const saved = JSON.parse(fs.readFileSync(path.join(STORE, 'score.json'), 'utf8'));
+    want(saved.best === scored, 'the high score on disk is ' + saved.best + ', not ' + scored);
+    want(saved.scores.length === 1, 'the disk holds ' + saved.scores.length + ' rows');
+    want(saved.scores[0].initials === name, 'the row on disk is named "' + saved.scores[0].initials + '"');
+    want(saved.scores[0].score === scored, 'the row on disk holds ' + saved.scores[0].score);
+    want(saved.last === name, 'the name remembered for next time is "' + saved.last + '"');
+});
+
+check('the board comes back off the disk', () => {
+    const saved = JSON.parse(fs.readFileSync(path.join(STORE, 'score.json'), 'utf8'));
+    const back = board.load(saved);
+    want(back.scores.length === 1 && back.scores[0].initials === typedName,
+        'the board read back as ' + JSON.stringify(back.scores));
+    want(board.best(back) === scored, 'the best read back as ' + board.best(back));
+});
+
+check('touching again starts a clean game with the old best', () => {
+    fakeNow += game.OVER_GAP + 100;
+    tapAt(640, 500);
+    want(live.state.status === 'playing', 'the game is ' + live.state.status);
+    want(live.state.score === 0, 'the new game starts at ' + live.state.score);
+    want(live.state.best === scored, 'the best is ' + live.state.best + ', not ' + scored);
+    want(Object.keys(live.field.rocks).length === 1, 'the new game opened with ' + Object.keys(live.field.rocks).length + ' rocks, not 1');
+    for (let i = 0; i < 90; i++) { fakeNow += 16; live.advance(16); }
+    want(Object.keys(live.field.rocks).length === 3, 'the new wave never filled in: ' + Object.keys(live.field.rocks).length + ' rocks');
+    const stale = Object.keys(live.field.rocks).filter((id) => live.field.rocks[id].destroyed);
+    want(stale.length === 0, stale.length + ' dead rock drawings are still on the stage');
+    want(live.field.ship.visible, 'the ship did not come back');
+});
+
+check('no wave number is ever shown, and the sky is never left empty', () => {
+    // Thirty-eight seconds of play with the lives held up: this is about the
+    // flow of rocks, not about how good the player is.
+    let named = '';
+    let waves = new Set();
+    let emptyFor = 0;
+    let longest = 0;
+    let seen = false;
+    for (let i = 0; i < 60 * 38; i++) {
+        live.state.lives = game.LIVES;
+        fakeNow += 16;
+        live.advance(16);
+        waves.add(live.state.wave);
+        if (/WAVE/i.test(face(activeView))) named = face(activeView);
+        if (live.state.rocks.length) {
+            if (seen && emptyFor > longest) longest = emptyFor;
+            emptyFor = 0;
+            seen = true;
+        } else {
+            emptyFor += 16;
+        }
+    }
+    want(!named, 'the face still announces waves: "' + named + '"');
+    want(live.state.wave >= 3, 'after thirty-eight seconds the game is only on wave ' + live.state.wave);
+    want(longest < 500, 'the sky was empty for ' + longest + ' ms between batches');
+    want(waves.size >= 3, 'the game went through ' + waves.size + ' waves');
+});
+
+// The strip is the whole face, and it is the display under the finger.
+function flick() {
+    const plate = activeView.stage.children.filter((kid) => kid && kid.hitArea).pop();
+    if (!plate || !plate.parentElement) return 'no strip';
+    return plate.parentElement.triggerActions('swipe');
+}
+
+check('a swipe down pauses the round instead of throwing it away', () => {
+    want(live.state.status === 'playing', 'the round is not running: ' + live.state.status);
+    const exits = calls.exits;
+    const score = live.state.score;
+    flick();
+    want(live.paused === true, 'a swipe down did not pause the round');
+    want(calls.exits === exits, 'a swipe down during play left the skill');
+    want(live.state.status === 'playing', 'the round ended on a swipe: ' + live.state.status);
+    want(live.state.score === score, 'the pause changed the score');
+    const [, title, sub, hint] = labels(activeView);
+    want(title === 'PAUSED', 'the face says "' + title + '"');
+    want(/Swipe down again/.test(sub), 'the line under it says "' + sub + '"');
+    want(/keep playing/i.test(hint), 'the hint says "' + hint + '"');
+});
+
+check('the clock stands still while the round is paused', () => {
+    const frozen = live.now();
+    const rock = live.state.rocks[0];
+    want(!!rock, 'there is no rock on the face to watch');
+    const at = { x: rock.x, y: rock.y };
+    const score = live.state.score;
+    for (let i = 0; i < 60; i++) { fakeNow += 16; live.advance(16); }
+    want(live.now() === frozen, 'the game clock ran on while paused: ' + frozen + ' -> ' + live.now());
+    const same = live.state.rocks.filter((r) => r.id === rock.id)[0];
+    want(!!same && same.x === at.x && same.y === at.y,
+        'a rock moved while the round was paused');
+    want(live.state.score === score, 'the score changed while the round was paused');
+    want(labels(activeView)[1] === 'PAUSED', 'the pause screen went away on its own');
+});
+
+check('a touch picks the round up exactly where it stopped', () => {
+    const frozen = live.now();
+    const what = tapAt(640, 620);
+    want(live.paused === false, 'the touch did not resume the round');
+    want(what === 'resume', 'the touch answered "' + what + '"');
+    want(live.now() === frozen, 'resuming moved the clock: ' + frozen + ' -> ' + live.now());
+    want(labels(activeView)[1] === '', 'the pause words are still on the face: "' + labels(activeView)[1] + '"');
+    const rock = live.state.rocks[0];
+    const y = rock.y;
+    for (let i = 0; i < 10; i++) { fakeNow += 16; live.advance(16); }
+    want(rock.y > y, 'nothing moved after the resume: ' + y + ' -> ' + rock.y);
+    want(/Tap to fire/.test(labels(activeView)[3]), 'the hint is "' + labels(activeView)[3] + '"');
+});
+
+check('one flick is one action, and the second swipe leaves', () => {
+    const skill = new Skill();
+    skill.clock = () => fakeNow;
+    fakeNow += 1000;
+    skill.open({});
+    tapAt(640, 300);
+    want(skill.state.status === 'playing', 'the round did not start: ' + skill.state.status);
+    const exits = calls.exits;
+    // Both registrations fire for the same flick, and that has to be one action.
+    flick();
+    activeView.gestures['swipe'].callback();
+    want(skill.paused === true, 'a flick did not pause the round');
+    want(calls.exits === exits, 'one flick left the skill: both swipe registrations acted');
+    want(skill.state.status === 'playing', 'one flick threw the round away');
+    fakeNow += 700;
+    flick();
+    want(calls.exits === exits + 1, 'a second swipe did not leave');
+});
+
+check('a swipe on the title screen leaves at once', () => {
+    const skill = new Skill();
+    skill.clock = () => fakeNow;
+    fakeNow += 1000;
+    skill.open({});
+    want(skill.state.status === 'ready', 'the skill did not open on the title screen');
+    const exits = calls.exits;
+    activeView.gestures['swipe'].callback();
+    want(calls.exits === exits + 1, 'a swipe on the title screen did nothing');
+    want(skill.paused === false, 'the title screen paused the game');
+});
+
+check('the loop asks for the next frame and stops when the view closes', () => {
+    const queue = [];
+    global.requestAnimationFrame = (fn) => { queue.push(fn); return queue.length; };
+    global.cancelAnimationFrame = () => { queue.length = 0; };
+    live.stopLoop();
+    live.startLoop();
+    want(live.running, 'the loop did not start');
+    want(queue.length === 1, 'the loop asked for ' + queue.length + ' frames, not 1');
+    const frame = queue.shift();
+    fakeNow += 16;
+    frame();
+    want(queue.length === 1, 'the frame did not ask for the next one');
+    live.stopLoop();
+    want(!live.running, 'the loop is still running');
+    want(queue.length === 0, 'a frame stayed queued after the loop stopped');
+    delete global.requestAnimationFrame;
+    delete global.cancelAnimationFrame;
+});
+
+check('closing takes the drawing and the loop with it', () => {
+    const layer = live.field.layer;
+    live.close(() => {});
+    want(live.field === null, 'the field outlived the view');
+    want(layer.destroyed, 'the game layer was left on the stage');
+    want(!live.running, 'the loop is still running after a close');
+    want(live.closed, 'the skill thinks it is still open');
+});
+
+check('the three version numbers agree', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(path.join(SKILL, 'package.json'), 'utf8'));
+    want(manifest.version === screens.VERSION,
+        'manifest.json says ' + manifest.version + ' and the face says ' + screens.VERSION);
+    want(pkg.version === screens.VERSION,
+        'package.json says ' + pkg.version + ' and the face says ' + screens.VERSION);
+});
+
+// ---- the board's own rules -------------------------------------------------
+
+check('the board keeps three, highest first, and a tie never gets in', () => {
+    const kept = board.rows([
+        { initials: 'bob', score: 300 },
+        { initials: 'a c!', score: 900 },
+        { initials: '', score: 100 },
+        { initials: 'ZZZ', score: 0 },
+        { initials: 'DEB', score: 600 }
+    ]);
+    want(kept.length === 3, 'the board kept ' + kept.length + ' rows');
+    want(kept[0].initials === 'AC' && kept[0].score === 900, 'the top row is ' + JSON.stringify(kept[0]));
+    want(kept[1].initials === 'DEB' && kept[2].initials === 'BOB', 'the order is ' + JSON.stringify(kept));
+    want(!kept.some((r) => r.score === 0), 'a zero score made the board');
+    want(kept.some((r) => r.initials === 'BOB'), 'a name was not uppercased: ' + JSON.stringify(kept));
+
+    const full = { scores: kept, last: '' };
+    want(board.qualifies(full, 301) === true, '300+ was refused a place on the board');
+    want(board.qualifies(full, 300) === false, 'a tie with third place got in');
+    want(board.qualifies(full, 299) === false, '299 got in');
+    want(board.qualifies({ scores: [] }, 1) === true, 'the first point ever scored was refused');
+    want(board.qualifies(full, 0) === false, 'a score of zero qualified');
+
+    // A file from before the board existed is one number, and it comes back as
+    // one unnamed row instead of throwing the best away.
+    const old = board.load({ best: 1230 });
+    want(old.scores.length === 1 && old.scores[0].score === 1230,
+        'the old high score read back as ' + JSON.stringify(old.scores));
+    want(old.scores[0].initials === '---', 'the old score was given a name: ' + old.scores[0].initials);
+});
+
+check('three letters, one finger: the tap walks, the stillness keeps', () => {
+    want(board.clean('a c!') === 'AC', 'clean("a c!") is "' + board.clean('a c!') + '"');
+    want(board.clean(null) === '', 'clean(null) is not empty');
+    want(board.letters('AB').join('') === 'ABA', 'letters("AB") is "' + board.letters('AB').join('') + '"');
+    want(board.points('42x') === 42, 'points("42x") is ' + board.points('42x'));
+    want(board.points(-5) === 0, 'points(-5) is ' + board.points(-5));
+
+    const start = board.open({ scores: [], last: 'JCH' }, 5000);
+    want(board.word(start) === 'JCH', 'the last name was not remembered: ' + board.word(start));
+    want(board.marks(start) === '[J]   C   H', 'the typing line is "' + board.marks(start) + '"');
+    want(board.tap(start, 5016) === 'letter', 'a tap did not count as a letter');
+    want(board.word(start) === 'KCH', 'the tap did not change the letter: ' + board.word(start));
+    want(board.settle(start, 5100) === '', 'a letter was kept before the wait was over');
+    want(start.at === 0, 'the caret moved before the wait was over');
+    want(board.settle(start, 6300) === 'lock', 'the letter was not kept after a second of stillness');
+    want(board.word(start) === 'KCH', 'keeping a letter changed it');
+
+    // Z wraps to A, so every letter is reachable by tapping forward only.
+    const wrap = { letters: ['Z', 'A', 'A'], at: 0, since: 0, done: false };
+    board.tap(wrap, 10);
+    want(board.word(wrap) === 'ZAA'.replace('Z', 'A'), 'Z did not wrap to A: ' + board.word(wrap));
+
+    // The third letter is the end of the name, with no done button anywhere.
+    const last = { letters: ['A', 'B', 'C'], at: 2, since: 0, done: false };
+    want(board.settle(last, board.LOCK_MS + 1) === 'done', 'the third letter did not finish the name');
+    want(last.done === true, 'the entry is not marked done');
+});
+
+check('a round below the board never asks for a name', () => {
+    fs.mkdirSync(STORE, { recursive: true });
+    fs.writeFileSync(path.join(STORE, 'score.json'), JSON.stringify({
+        best: 900,
+        scores: [{ initials: 'ACE', score: 900 }, { initials: 'BOB', score: 500 }, { initials: 'CID', score: 200 }],
+        last: 'ACE'
+    }));
+    const skill = boot();
+    const [, title, sub, , , b1, b2, b3] = labels(activeView);
+    want(title === 'METEROIDS', 'the title says "' + title + '"');
+    want(/HIGH SCORES/.test(sub), 'the title screen does not name the board: "' + sub + '"');
+    want(b1 === 'ACE   00900' && b2 === 'BOB   00500' && b3 === 'CID   00200',
+        'the title screen shows "' + b1 + '" / "' + b2 + '" / "' + b3 + '"');
+
+    tapAt(640, 300);
+    want(skill.state.status === 'playing', 'the round did not start: ' + skill.state.status);
+    const said = calls.speech.length;
+    want(endRound(skill, 100) === 'over', 'the round did not end: ' + skill.state.status);
+    want(!skill.entry, 'a round below the third place still asked for a name');
+    const [, over, overSub, overHint, initials] = labels(activeView);
+    want(over === 'GAME OVER', 'the title says "' + over + '"');
+    want(initials === '', 'the typing line is on the face: "' + initials + '"');
+    want(/play again/.test(overHint), 'the hint says "' + overHint + '"');
+    want(/Game over/.test(calls.speech[said]) && !/initials/i.test(calls.speech[said]),
+        'he asked for a name anyway: "' + calls.speech[said] + '"');
+
+    const saved = JSON.parse(fs.readFileSync(path.join(STORE, 'score.json'), 'utf8'));
+    want(saved.scores.length === 3 && saved.scores[0].initials === 'ACE',
+        'the board on disk changed: ' + JSON.stringify(saved.scores));
+    want(saved.best === 900, 'the best on disk is ' + saved.best);
+});
+
+check('a swipe while a name is typed keeps the round instead of leaving', () => {
+    fs.writeFileSync(path.join(STORE, 'score.json'), JSON.stringify({ best: 0, scores: [], last: '' }));
+    const skill = boot();
+    tapAt(640, 300);
+    want(skill.state.status === 'playing', 'the round did not start');
+    want(endRound(skill, 40) === 'over', 'the round did not end');
+    want(!!skill.entry, 'no name is being typed');
+    const name = board.word(skill.entry);
+
+    const exits = calls.exits;
+    const said = calls.speech.length;
+    const what = flick();
+    want(what === 'keep', 'a swipe during typing answered "' + what + '"');
+    want(calls.exits === exits, 'a swipe during typing left the skill');
+    want(skill.entry === null, 'the swipe threw the name away');
+    want(/Saved/.test(String(calls.speech[said] || '')), 'he did not say the name was kept: "' + calls.speech[said] + '"');
+    const [, title, , , initials] = labels(activeView);
+    want(title === 'GAME OVER', 'the face says "' + title + '" instead of the board');
+    want(initials === '', 'the typing line is still on the face');
+    const saved = JSON.parse(fs.readFileSync(path.join(STORE, 'score.json'), 'utf8'));
+    want(saved.scores.length === 1 && saved.scores[0].initials === name && saved.scores[0].score === 40,
+        'the kept round is ' + JSON.stringify(saved.scores));
+});
+
+check('the board is on the title screen when he comes back', () => {
+    const skill = boot();
+    const [, title, sub, hint, initials, b1] = labels(activeView);
+    want(title === 'METEROIDS', 'the title says "' + title + '"');
+    want(/HIGH SCORES/.test(sub), 'the title screen does not name the board: "' + sub + '"');
+    want(b1.indexOf('   00040') > 0, 'the board row reads "' + b1 + '"');
+    want(initials === '', 'the typing line is on the title screen');
+    want(/Touch to start/.test(hint), 'the hint says "' + hint + '"');
+    want(skill.entry === null, 'the skill opened mid-name');
+});
+
+// The browser's WebAudio, as much of it as sound.js touches, with every sweep
+// written down: the laser can be argued about without ears.
+const AT = 3.5;
+
+function fakeAudio() {
+    const made = [];
+
+    function FakeContext() {
+        this.currentTime = AT;
+        this.destination = { name: 'speaker' };
+        this.made = made;
+        this.state = 'suspended';      // what Chrome 53 hands back outside a gesture
+        this.resumed = 0;
+    }
+
+    FakeContext.prototype.resume = function () {
+        this.resumed++;
+        this.state = 'running';
+    };
+
+    FakeContext.prototype.createOscillator = function () {
+        const osc = { type: 'sine', from: null, ramps: [], stoppedAt: null, connected: false, gain: null };
+        osc.frequency = {
+            setValueAtTime(value) { osc.from = value; },
+            exponentialRampToValueAtTime(value, at) { osc.ramps.push({ to: value, at: at - AT }); },
+        };
+        osc.connect = function (target) { osc.connected = !!target; osc.gain = target; };
+        osc.start = function () {};
+        osc.stop = function (at) { osc.stoppedAt = at - AT; };
+        made.push(osc);
+        return osc;
+    };
+
+    FakeContext.prototype.createGain = function () {
+        const node = { volume: null, target: null };
+        node.gain = {
+            setValueAtTime(value) { node.volume = value; },
+            exponentialRampToValueAtTime() {},
+        };
+        node.connect = function (target) { node.target = target; };
+        return node;
+    };
+
+    return { Context: FakeContext, made };
+}
+
+check('a shot is the laser: a square falling three octaves in a tenth of a second', () => {
+    const fake = fakeAudio();
+    global.AudioContext = fake.Context;
+    const sound = require(path.join(SKILL, 'sound.js')).create(true);
+    sound.shot();
+    want(fake.made.length === 1, 'one shot made ' + fake.made.length + ' sounds');
+    const osc = fake.made[0];
+    want(osc.type === 'square', 'the laser is a ' + osc.type + ' wave');
+    want(osc.connected, 'the oscillator was never connected, so a shot is silent');
+    want(osc.gain && osc.gain.target, 'the gain was never connected to the speaker');
+    want(osc.from >= 1000, 'the shot starts at ' + osc.from + ' Hz, which is not a laser');
+    want(osc.ramps.length >= 2, 'the sweep is one straight glide, which reads as a beep, not a bweh');
+    const last = osc.ramps[osc.ramps.length - 1];
+    want(last.to <= 300, 'the shot lands on ' + last.to + ' Hz, which is not a drop');
+    want(last.at <= 0.2, 'the drop takes ' + last.at + ' s, which is a siren, not a shot');
+    want(osc.stoppedAt >= 0.07 && osc.stoppedAt <= 0.2, 'the shot lasts ' + osc.stoppedAt + ' s');
+    sound.shot();
+    want(fake.made.length === 2, 'a second shot made no sound of its own (no bweh-bweh)');
+    want(sound.ctx.state === 'running', 'a suspended context was left asleep, so the laser is silent');
+    want(sound.ctx.resumed >= 1, 'resume() was never called on the sleeping context');
+    global.AudioContext = undefined;
+});
+
+check('with no audio on the robot the game still runs', () => {
+    global.AudioContext = undefined;
+    const sound = require(path.join(SKILL, 'sound.js')).create(true);
+    sound.ready();
+    sound.shot();
+    sound.boom();
+    sound.thump();
+    const off = require(path.join(SKILL, 'sound.js')).create(false);
+    off.shot();
+    want(true, 'the sound module threw');
+});
+
+// ---- report --------------------------------------------------------------
+
+console.log('');
+if (failures.length) {
+    failures.forEach((line) => console.log('  ' + line));
+    console.log(passed + ' passed, ' + failures.length + ' failed');
+    process.exitCode = 1;
+} else {
+    console.log(passed + ' passed, 0 failed');
+}

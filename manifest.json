@@ -1,0 +1,29 @@
+{
+  "name": "Jibo Meteroids",
+  "version": "1.7.1",
+  "supported": "3.2.0",
+  "type": "skill",
+  "menuButton": true,
+  "themes": false,
+  "buttonColor": "#FFFFFF #050505",
+  "phrases": [
+    "jibo meteroids",
+    "meteroids",
+    "play meteroids",
+    "meteoroids",
+    "space rocks",
+    "shoot the rocks",
+    "rock blaster",
+    "meteor game"
+  ],
+  "permissions": [],
+  "settings": [
+    {
+      "id": "sound",
+      "type": "boolean",
+      "label": "Arcade sounds",
+      "description": "The little zap, the break and the thump when a rock reaches you",
+      "default": true
+    }
+  ]
+}

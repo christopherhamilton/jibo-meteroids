@@ -1,0 +1,22 @@
+{
+  "name": "@be/jibo-meteroids",
+  "version": "1.7.1",
+  "description": "Meteroids on Jibo's face: rocks come down, a touch fires, the debris flies.",
+  "main": "index.js",
+  "config": {
+    "standalone": true
+  },
+  "jibo": {
+    "main": "index.html",
+    "type": "asset-pack",
+    "display-name": "jibo-meteroids",
+    "prompt": "Jibo Meteroids"
+  },
+  "engines": {
+    "node": ">=6.0"
+  },
+  "syncDependencies": [
+    "jibo",
+    "@be/be-framework"
+  ]
+}
