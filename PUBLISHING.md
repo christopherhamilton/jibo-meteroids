@@ -4,6 +4,13 @@ The Store does not take uploads. It lists **public GitHub repositories**, and ro
 download a **published release** from one. So there are four steps: put the files on
 GitHub, cut a release, ask the Store to list it, and wait for a person to merge it.
 
+**Where it stands (2026-12-28).** Steps 1 and 2 are done:
+`https://github.com/christopherhamilton/jibo-meteroids` is public, and release
+`v1.7.1` carries `jibo-meteroids-kit-1.7.1.zip` (verified: downloads at 39,941 bytes and passes
+`tools/check-zip.js`). Step 3 is [JRG5x1/store#13](https://github.com/JRG5x1/store/pull/13), open
+and waiting on a person. Later versions only need: bump the three version numbers in the project,
+`sh tools/build.sh`, commit, cut a new tag with the new ZIP attached. The listing PR is once.
+
 Everything the Store wants is already in this folder:
 
 | Thing | Where it is | Rule it meets |
