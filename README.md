@@ -205,14 +205,18 @@ thirty-two, because a player who clears the sky is no longer paid for with a wai
 casual thumb loses about ten seconds a round (82 s to 71 s) since nothing gives it time to
 breathe either.
 
-## What is not proven
+## What has been proven, and where
 
-The harness, the ZIP check and the preview all pass here; nothing in this folder has run
-on a physical robot yet. The one thing to watch on the first install is the touch: a real
-Jibo tap only fires through the framework's own hit test, so the whole face is one
-see-through plate with a gesture element on it rather than a target per rock. If a touch
-does nothing on the robot, the reading and the fix are in `Projects/JiboSkills/AGENTS.md`
-(the `plate`/`Element` rule) — not in the game logic, which the harness covers.
+It has been installed on a real Jibo through BEacon and played there, not only in the
+harness — the owner's own robot, 2026-12-28, so the touch, the split rocks, the score and
+the initials board are running on the hardware rather than being predicted for it. The
+harness, the ZIP check and the preview still gate every change before it reaches the robot.
+
+The touch is the part that took the most care, and it is worth knowing why: a real Jibo tap
+only fires through the framework's own hit test, so the whole face is one see-through plate
+with a gesture element on it rather than a target per rock. If a future build's touch ever
+stops landing, the reading and the fix are in `Projects/JiboSkills/AGENTS.md` (the
+`plate`/`Element` rule) — not in the game logic, which the harness covers.
 
 ## Putting it in the 5x1 Store
 

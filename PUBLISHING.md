@@ -97,9 +97,9 @@ From the [Store Guidelines](https://store.5x1.com/guidelines.html):
 - **Clean install and close:** the skill opens from the menu, closes with a swipe, and its only
   stored file is the high score in `/opt/jibo/Knowledge/jibo-meteroids/`.
 
-The one box nobody here can tick is *test it on a real robot*. It has run in a simulator that
-drives the framework's own event path, not on physical hardware. Do a round on the robot
-before opening the pull request and say so in the PR if it behaves.
+The *test it on a real robot* box is ticked: it has been installed through BEacon and played on
+a physical Jibo (2026-12-28), on top of the 45-check harness that drives the framework's own
+event path. Say both in a PR to this Store — the robot run is the part a reviewer cares about.
 
 ## Shorthand
 
