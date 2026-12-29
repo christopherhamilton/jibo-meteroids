@@ -9,7 +9,7 @@
 
 var board = require('./board');
 
-var VERSION = '1.8.1';
+var VERSION = '1.8.2';
 
 function pad(value) {
     var text = String(Math.max(0, Math.floor(value || 0)));

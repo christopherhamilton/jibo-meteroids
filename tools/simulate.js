@@ -1267,6 +1267,17 @@ check('the three version numbers agree', () => {
         'package.json says ' + pkg.version + ' and the face says ' + screens.VERSION);
 });
 
+// The owner's decision, 2026-12-29: the skill is called Meteroids and nothing
+// else. The manifest name is what BEacon and the robot's menu list it under, so
+// a stray "Jibo" in front of it is a label on his face he did not ask for.
+check('the menu entry is Meteroids, not Jibo Meteroids', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+    const pkg = JSON.parse(fs.readFileSync(path.join(SKILL, 'package.json'), 'utf8'));
+    want(manifest.name === 'Meteroids', 'the menu says "' + manifest.name + '"');
+    want(/^Meteroids$/.test(pkg.jibo.prompt), 'the package prompt says "' + pkg.jibo.prompt + '"');
+    want(manifest.phrases.indexOf('meteroids') !== -1, 'the plain name is not a launch phrase');
+});
+
 // ---- the board's own rules -------------------------------------------------
 
 check('the board keeps three, highest first, and a tie never gets in', () => {

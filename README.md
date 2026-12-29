@@ -1,12 +1,14 @@
-# Jibo Meteroids — 5x1 / BEacon installer
+# Meteroids — 5x1 / BEacon installer
 
 The 1979 arcade cabinet, as much of it as a face and one finger can carry:
-`jibo-meteroids-kit-1.8.1.zip`. The file name carries the version, so an older download
+`jibo-meteroids-kit-1.8.2.zip`. The file name carries the version, so an older download
 sitting in your Downloads folder can never be mistaken for this one.
 
 **The name.** *Asteroids* is Atari's trademark for its 1979 game, so this build is
 **Meteroids** — the same rocks, its own name, with the ordinary astronomy word
-(*meteoroid*) hiding in it. Nothing here uses Atari's code, art or name.
+(*meteoroid*) hiding in it. Nothing here uses Atari's code, art or name. That is the whole
+name: it is *Meteroids* in the robot's menu, in BEacon and on his face, with no *Jibo* in
+front of it.
 
 White wireframe rocks on a black sky, falling toward a little ship at the bottom of his
 screen. Touch a rock and the gun turns to it; touch again and it fires along the barrel
@@ -19,18 +21,26 @@ score is worth more the smaller the thing you hit — 20 for a big rock, 50 for 
 
 1. Build the ZIP (or use the one already here): `sh tools/build.sh`
 2. On the Jibo, open BEacon: `http://<jibo-ip>:8123` → **Store** → **Upload ZIP** →
-   `jibo-meteroids-kit-1.8.1.zip`. Upload the ZIP file itself. On the zo.pub page click the
-   `jibo-meteroids-kit-1.8.1.zip` row, or use the direct link; do **not** use the page's *download
+   `jibo-meteroids-kit-1.8.2.zip`. Upload the ZIP file itself. On the zo.pub page click the
+   `jibo-meteroids-kit-1.8.2.zip` row, or use the direct link; do **not** use the page's *download
    all* button. That button wraps every file in a second ZIP, and BEacon refuses it with
    "ZIP needs one root manifest.json, optionally inside one folder" — the same message an
    unrelated ZIP gets, because what arrived has no `manifest.json` in it at all.
    The download is one file, no page and no buttons:
-   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.8.1.zip`. If the file in
+   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.8.2.zip`. If the file in
    your Downloads folder will not install, open it and look at the top level: it must contain
    `manifest.json`, `icon.png` and a `meteroids` folder, and nothing else above them.
-3. Launch **Jibo Meteroids** from the menu, or say one of its phrases: "Hey Jibo, play
+3. Launch **Meteroids** from the menu, or say one of its phrases: "Hey Jibo, play
    meteroids", "meteroids", "meteoroids", "space rocks", "shoot the rocks", "rock
    blaster" or "meteor game".
+1.8.2 is only the name. It is **Meteroids** and nothing else — the menu, BEacon and the card
+all said "Jibo Meteroids", and Jibo is the thing it runs on, not part of what it is called. No
+game code changed. Because BEacon treats the name in `manifest.json` as the skill's identity, this
+one installs as a **second** entry beside "Jibo Meteroids": delete the old one once the new title
+shows. Your board comes with it — the scores live in
+`/opt/jibo/Knowledge/jibo-meteroids/score.json`, which is a folder name, not the skill's name, so
+the three rows and the last initials are still there.
+
 1.8.1 adds the way out that does not depend on a gesture. Swiping down pauses, and on the
 robot a pause that a swipe had just made would not open again with a second swipe: the flick
 arrived as a touch and a swipe together, the touch put the round back and the swipe stopped it
@@ -83,11 +93,13 @@ itself changed: every number below — speeds, sizes, shapes, scores — is 1.7.
 that is the name this one is being kept away from. Adding it back is one line in
 `manifest.json` if you would rather have it as a spoken alias.
 
-If the 1.0.0 kit ("Jibo Asteroids") is already installed, this uploads as a **second**
-entry, because the name in `manifest.json` is the skill's identity in BEacon. Delete the
-old one after the new one shows its title. The old high score is left behind with it: the
-number lives in `/opt/jibo/Knowledge/jibo-meteroids/score.json` now, and it starts again
-from zero.
+If an older kit is already installed, this uploads as a **second** entry, because the name in
+`manifest.json` is the skill's identity in BEacon — that is true of the 1.0.0 kit ("Jibo
+Asteroids") and of every build before 1.8.2, which called itself "Jibo Meteroids". Delete the old
+one after the new one shows its title. From 1.8.2 the board comes across, because it lives in
+`/opt/jibo/Knowledge/jibo-meteroids/score.json` and the folder is named after the project rather
+than the skill; that first old kit left its number somewhere else, so only it starts again from
+zero.
 
 Saying "*what's my best score*" while it is running shows the board instead of starting
 a round.
@@ -106,7 +118,7 @@ While a round is running the box is off, so a touch in that corner is a shot lik
 
 The ZIP has `manifest.json` and `icon.png` at the top plus one package folder one level
 down (`meteroids/`). BEacon's own check is the same one written down at docs.5x1.com/skills/anatomy;
-`node tools/check-zip.js ../jibo-meteroids-kit-1.8.1.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
+`node tools/check-zip.js ../jibo-meteroids-kit-1.8.2.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
 that is a different platform.
 
 ## How you play it
@@ -194,7 +206,7 @@ four quarters.
 
 ## Settings
 
-One switch in BEacon, under **Jibo Meteroids → Settings**:
+One switch in BEacon, under **Meteroids → Settings**:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -311,8 +323,9 @@ the initials: a name could not be typed, because one touch moved the letter on t
 That is what 1.7.2 fixed. The robot's own next complaint was the gun: touching the left of
 the face fired off to the right, because the shot was placed on the line to the nearest rock
 whatever the barrel was doing. 1.7.3 makes the barrel the thing that aims, so what the
-player sees and what the shot does are the same thing, and 1.8.0 puts the choice of rock in
-the finger instead of in the game. **1.7.2, 1.7.3, 1.8.0 and 1.8.1 have not been on a robot**
+player sees and what the shot does are the same thing, 1.8.0 puts the choice of rock in
+the finger instead of in the game, and 1.8.2 is the name only. **1.7.2, 1.7.3, 1.8.0, 1.8.1 and
+1.8.2 have not been on a robot**
 — the first things to try are a touch on a rock you did not want (it should mark that rock and
 only that rock), a second touch before the swing finishes (it should go past), and the bottom
 line switching from `Tap a rock to take aim` to `Tap to fire`. Then the way out: the robot's
@@ -338,7 +351,7 @@ the harness covers.
 
 The Store does not take uploads: it lists public GitHub repositories and installs their
 latest release. `PUBLISHING.md` is the four-step version of that — files at the repo root, a
-release tagged `v1.8.1` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
+release tagged `v1.8.2` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
 then a person reviews it. `banner.png` (1280 × 720) is the card picture the Store shows;
 `tools/build.sh` leaves it out of the ZIP, because the Store reads the README, the banner and
 the manifest from the release tag rather than from the download.
