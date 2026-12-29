@@ -239,8 +239,8 @@ each wave asked of them. Sixty games each:
 | game length, median | 40 s | 64 s | 52 s | 40 s | 27 s |
 | score, median | 1,560 | 4,370 | 2,720 | 1,770 | 390 |
 
-The first three tap on a rhythm at the nearest rock, which is the best a player can do
-without thinking; **pair** is a thumb that has learned the rule and touches the same rock
+Casual, intent and slipping tap on a rhythm at the nearest rock, which is the best a player
+can do without thinking; **pair** is a thumb that has learned the rule and touches the same rock
 twice, 150 ms apart, so the second touch lands on a barrel that has already arrived;
 **pair, careless** is that thumb with a slower second touch, and **slipping** is one that
 keeps landing a column or two beside the rock it meant and never quite gets there.
@@ -250,11 +250,13 @@ a half: a rhythm-tapper used to spend every tap on a shot and now spends every o
 turning the gun. The pair column is the one to read - a player who double-taps reaches wave
 four at the median against the five the auto-aiming 1.7.3 gave a casual thumb, which is the
 "a little more challenging" this build is for, and the bots that ignore the rule fall further.
-The other lever was the stream: the rocks come 480 ms apart instead of 420, which is what
-keeps the pair column where it is rather than at wave three. Spacing beyond that barely
-moves the numbers — at 700 ms the casual median is four and at 900 it is three again — so the
-difficulty is taps per rock, not rocks per second, and `TURN_RATE` barely matters to a bot
-that taps on a clock instead of waiting for the swing.
+The stream was the only other lever, and it is a small one: the rocks come 480 ms apart
+instead of 420, a cushion so two touches per rock fit where one used to. Measured, it is a
+cushion and not a cure — 420 and 480 give the bots the same medians, and at 700 ms the casual
+median is four while at 900 it is back to three. Speeding the swing up does not help either:
+`TURN_RATE` at 6, 8, 10 and 14 leaves the medians where they are. So the difficulty of this
+build is taps per rock and nothing else, which is the rule itself rather than a number that
+can be tuned around it.
 
 Waves one to three are the same easy chore for every player: nothing comes near. From wave
 four the rocks are falling faster than a two-touch rhythm can clear them, so the closest one

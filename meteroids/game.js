@@ -30,10 +30,11 @@ var WAVE_MAX = 9;
 var SPEED_STEP = 0.10;
 // How far apart the rocks inside a wave leave. It went from 420 to 480 when the
 // gun started waiting for the finger: a rock now costs two touches instead of
-// one, so the same stream that gave one touch per rock room in 1.7 stops giving
-// two touches per rock room, and the game becomes hard in a way nobody asked
-// for. Giving the stream a little more spacing puts the two-touch game back
-// where the one-touch game was, with the choice of rock on top.
+// one, and a slightly thinner stream is the only knob left that does not undo the
+// rule. It is a cushion, not a cure - the playtest gives the bots the same
+// medians at 420 and 480, and at 700 and 900 the curve is no better - so do not
+// expect a number here to make the two-touch game as easy as the one-touch game.
+// Taps per rock is the difficulty now, and that is the design, not a constant.
 var SPAWN_MS = 480;
 var SPEED_CAP = 2.4;
 
