@@ -83,6 +83,17 @@ def draw_frame(data, frame):
         d.line(closed(rotated(SHIP, frame["ship"]["angle"], frame["ship"]["x"], frame["ship"]["y"])),
                fill=ink, width=line, joint="curve")
 
+    # The chosen rock wears four corner brackets - field.js drawAim: radius 30,
+    # arm 12, scaled out to the rock, turning with it.
+    aim = frame.get("aim")
+    if aim:
+        scale = (aim["r"] + 12) / 30.0
+        shade = int(255 * dim * 0.65)
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            points = [(sx * 30, sy * 18), (sx * 30, sy * 30), (sx * 18, sy * 30)]
+            d.line(closed(rotated(points, aim["rot"], aim["x"], aim["y"], scale)),
+                   fill=(shade, shade, shade), width=line, joint="curve")
+
     for shot in frame["shots"]:
         x, y = shot["x"] * SS, shot["y"] * SS
         r = 3.5 * SS

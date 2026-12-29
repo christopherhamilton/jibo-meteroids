@@ -60,6 +60,38 @@ function train(g, now, frames) {
     return now;
 }
 
+// A player's touch, for the steps that want a hit: the finger lands on the rock
+// they mean, and the column it lands in is what the game is told about. These
+// steps stand in for someone who can see the face.
+function tapNear(g, now, target) {
+    return game.tap(g, now, target.x);
+}
+
+// A rock takes two touches: the first points the gun at it, the second shoots it
+// once the barrel has come round. This is that rhythm, for the steps that want a
+// hit rather than a measurement of the swing.
+function shoot(g, now, target) {
+    var what = tapNear(g, now, target);
+    if (what === 'shot') return now;
+    now = train(g, now, 60);
+    tapNear(g, now, target);
+    return now;
+}
+
+// The rock a player would go for without thinking: the one nearest the ship, so
+// the numbers stay comparable with the older builds.
+function nearestRock(g) {
+    var best = null;
+    var bestAt = 0;
+    for (var i = 0; i < g.rocks.length; i++) {
+        var dx = g.rocks[i].x - g.ship.x;
+        var dy = g.rocks[i].y - g.ship.y;
+        var at = dx * dx + dy * dy;
+        if (!best || at < bestAt) { best = g.rocks[i]; bestAt = at; }
+    }
+    return best;
+}
+
 function rock(size, x, y, vx, vy) {
     return {
         id: 900 + size, size: size, r: game.SIZES[size].r,
@@ -76,7 +108,9 @@ check('a touch starts a game', () => {
     want(g.status === 'playing', 'the first touch did not start the game');
     want(g.wave === 1, 'the first wave is ' + g.wave);
     want(g.rocks.length === 1, 'wave one opened with ' + g.rocks.length + ' rocks at once, not 1');
-    for (let now = 1016; now <= 2000; now += 16) game.step(g, 16, now);
+    // The wave is a stream, so wait for the stream to empty rather than for a
+    // fixed second: the spacing between rocks is a knob, the count is not.
+    for (let now = 1016; now <= 6000 && g.queue.length; now += 16) game.step(g, 16, now);
     want(g.rocks.length === 3, 'wave one came to ' + g.rocks.length + ' rocks, not 3');
     want(g.lives === 3, 'he starts with ' + g.lives + ' lives');
     want(g.score === 0, 'the score starts at ' + g.score);
@@ -268,7 +302,8 @@ check('every piece of a break falls', () => {
     let pieces = 0;
     for (let n = 0; n < 60 * 400 && g.status === 'playing'; n++) {
         now += 16;
-        if (g.rocks.length) game.tap(g, now);
+        const aim = nearestRock(g);
+        if (aim) tapNear(g, now, aim);
         game.step(g, 16, now);
         for (const r of g.rocks) {
             if (seen.has(r.id)) continue;
@@ -280,43 +315,92 @@ check('every piece of a break falls', () => {
     want(pieces > 20, 'only ' + pieces + ' rocks appeared, so nothing was broken');
 });
 
-check('the barrel comes round onto the nearest rock by itself', () => {
+check('a touch picks the rock under the finger, not the nearest one', () => {
+    // The nearest rock is the one on the left; the finger goes to the one on the
+    // right. The nearest rock is what a turret would have shot by itself, and it
+    // is the wrong rock: it is dropping past him, off the line to his head.
     const g = clean(7);
-    g.rocks = [rock(3, game.SHIP_X - 360, 240), rock(2, game.SHIP_X + 200, 300)];
-    const near = g.rocks[1];
-    const hoped = Math.atan2(near.y - game.SHIP_Y, near.x - game.SHIP_X);
-    g.ship.angle = -Math.PI / 2;
+    const left = rock(3, game.SHIP_X - 360, 240);
+    const right = rock(2, game.SHIP_X + 200, 300);
+    left.id = 31;
+    right.id = 32;
+    g.rocks = [left, right];
+    const hoped = Math.atan2(right.y - game.SHIP_Y, right.x - game.SHIP_X);
     let now = 5000;
-    now = train(g, now, 1);
-    want(Math.abs(g.ship.aim - hoped) < 0.001, 'the barrel is pointed at ' + g.ship.aim.toFixed(3) + ', nearest rock is at ' + hoped.toFixed(3));
-    want(g.ship.angle !== g.ship.aim, 'the barrel snapped onto the rock in one frame instead of swinging');
-    now = train(g, now, 120);
-    want(Math.abs(g.ship.angle - hoped) < 0.01, 'after two seconds the barrel is at ' + g.ship.angle.toFixed(3) + ', the rock at ' + hoped.toFixed(3));
-    want(g.rocks.length === 2, 'the barrel shot something by itself: ' + g.rocks.length + ' rocks left');
+    now = train(g, now, 2);
+    want(g.ship.target !== left, 'the gun picked the nearest rock with nothing touched');
+    want(Math.abs(g.ship.aim + Math.PI / 2) < 0.001, 'the gun is pointed at ' + g.ship.aim.toFixed(3) + ' on an untouched screen');
+
+    // The first touch only turns the gun. Firing from where the barrel happens to
+    // be is exactly the lie the owner complained about, in the other direction.
+    want(tapNear(g, now, right) === 'aim', 'a touch across the face fired before the gun had turned');
+    want(g.shots.length === 0, 'the first touch fired a shot anyway');
+    want(g.ship.target === right, 'the touch picked ' + (g.ship.target === left ? 'the nearest rock' : 'nothing'));
+    want(Math.abs(g.ship.aim - hoped) < 0.001, 'the gun aims at ' + g.ship.aim.toFixed(3) + ', the rock the finger chose is at ' + hoped.toFixed(3));
+    want(Math.abs(g.ship.angle - hoped) > 0.2, 'the barrel jumped across the face instead of swinging');
+
+    // The touch after the aiming one is the trigger, from wherever the barrel has
+    // got to - which is the miss the owner asked for: fire early and it goes past.
+    want(tapNear(g, now, right) === 'shot', 'the touch after the aiming touch did not fire');
+    for (let i = 0; i < 40; i++) game.step(g, 16, (now += 16));
+    want(g.score === 0, 'a shot from a barrel still on its way round scored ' + g.score);
+    want(g.rocks.length === 2, 'the early shot took a rock it was not pointing at');
+
+    now = train(g, now + 100, 60);
+    want(Math.abs(g.ship.angle - hoped) < 0.02, 'the barrel stopped at ' + g.ship.angle.toFixed(3) + ', the rock is at ' + hoped.toFixed(3));
+    want(tapNear(g, now, right) === 'shot', 'the touch with the barrel on the rock did not fire');
+    for (let i = 0; i < 60 && g.score === 0; i++) game.step(g, 16, (now += 16));
+    want(g.score === game.SIZES[2].score, 'the chosen rock scored ' + g.score);
+    want(g.rocks.some((r) => r.id === 31), 'the rock nobody chose was shot');
 });
 
-check('a touch fires along the barrel, so an early touch misses', () => {
+check('the gun follows the rock you chose, and holds the line when it breaks', () => {
     const g = clean(7);
-    const left = rock(3, game.SHIP_X - 420, 300);
-    left.id = 21;
-    g.rocks = [left];
+    const one = rock(3, game.SHIP_X + 240, 260);
+    one.id = 41;
+    g.rocks = [one];
+    let now = 6000;
+    want(tapNear(g, now, one) === 'aim', 'a touch on a rock the gun was not on fired at once');
+    one.x = game.SHIP_X + 60;     // the rock swoops across the face
+    now = train(g, now + 400, 80);
+    const hoped = Math.atan2(one.y - game.SHIP_Y, one.x - game.SHIP_X);
+    want(Math.abs(g.ship.angle - hoped) < 0.02,
+        'the barrel is at ' + g.ship.angle.toFixed(3) + ' while the chosen rock moved to ' + hoped.toFixed(3));
+    const held = g.ship.angle;
+    g.rocks = [];                 // it broke, and nothing else is chosen
+    now = train(g, now + 400, 60);
+    want(g.ship.target === null, 'the gun is still chasing a rock that is gone');
+    want(Math.abs(g.ship.angle - held) < 0.001, 'the barrel drifted to ' + g.ship.angle.toFixed(3) + ' with nothing chosen');
+});
+
+check('a touch on empty sky is a shot that misses', () => {
+    // Nothing under the finger, so nothing is picked: the gun turns where the
+    // finger went and the shot goes there, and the rock on the other side of the
+    // face is untouched. This is the miss the game is built on now.
+    const g = clean(7);
+    const right = rock(3, game.SHIP_X + 420, 300);
+    right.id = 51;
+    g.rocks = [right];
     g.ship.angle = -Math.PI / 2;
     let now = 5000;
-    // Straight up, and the only rock is off to the left: the shot is a miss,
-    // which is the point - the gun is a gun, not a laser sight.
-    want(game.tap(g, now) === 'shot', 'the shot did not fire');
+    want(game.tap(g, now, 120) === 'aim', 'a touch on empty sky fired before the gun had turned');
+    want(g.shots.length === 0, 'a touch on empty sky fired at once');
+    want(g.ship.target === null, 'a rock 500 px away was taken from a touch that was nowhere near it');
+    now = train(g, now + 100, 40);
+    want(game.tap(g, now, 120) === 'shot', 'the touch with the barrel on the empty sky did not fire');
     const first = g.shots[0];
-    want(Math.abs(first.vx) < 1, 'the shot left at ' + first.vx.toFixed(1) + ' across, away from the barrel');
-    want(first.vy < -100, 'the shot did not go up the barrel: vy ' + first.vy.toFixed(1));
+    want(first.vx < -100, 'the shot left at ' + first.vx.toFixed(1) + ' across, not where the finger went');
     for (let i = 0; i < 40; i++) game.step(g, 16, (now += 16));
     want(g.score === 0, 'the shot hit the rock it was never pointed at: score ' + g.score);
     want(g.rocks.length === 1, 'a rock left the sky without a hit');
 
-    // Now let the barrel come round and touch again.
-    now = train(g, now + 1000, 120);
-    want(game.tap(g, now) === 'shot', 'the second shot did not fire');
+    // The same rock, touched twice: aim, then shoot.
+    now = train(g, now + 200, 10);
+    want(tapNear(g, now, right) === 'aim', 'the touch on the rock fired before the gun had turned');
+    now = train(g, now + 100, 60);
+    want(tapNear(g, now, right) === 'shot', 'the touch with the barrel on the rock did not fire');
     for (let i = 0; i < 60 && g.score === 0; i++) game.step(g, 16, (now += 16));
-    want(g.score === 20, 'the shot from the settled barrel scored ' + g.score);
+    want(g.score === game.SIZES[3].score, 'the touch on the rock scored ' + g.score);
 });
 
 check('the trigger has a cool-down and a full screen of shots', () => {
@@ -364,7 +448,7 @@ check('a shot leaves the far rock alone', () => {
     far.id = 12;
     g.rocks = [near, far];
     let now = train(g, 4000, 90);
-    game.tap(g, now);
+    now = shoot(g, now, near);
     for (let i = 0; i < 40 && g.score === 0; i++) game.step(g, 16, (now += 16));
     want(g.score === 20, 'the shot never reached the near rock');
     want(g.rocks.some((r) => r.id === 12), 'the shot took the far rock as well');
@@ -705,6 +789,14 @@ function tapAt(x, y) {
     return false;
 }
 
+// A rock takes two touches: the first turns the gun, the second shoots it once
+// the barrel has come round. The face gets the frames in between.
+function shootAt(x) {
+    tapAt(x, 100);
+    for (let i = 0; i < 40; i++) { fakeNow += 16; live.advance(16); }
+    return tapAt(x, 100);
+}
+
 function kidHitX(kid, box) { return (kid.x || 0) + box.x; }
 function kidHitY(kid, box) { return (kid.y || 0) + box.y; }
 
@@ -727,11 +819,27 @@ check('the black sky is at the bottom and the words are over it', () => {
     want(firstLabel > 0, 'nothing was drawn under the words');
     const layerAt = kids.findIndex((kid) => kid instanceof FakeContainer);
     want(layerAt === 1, 'the game layer sits at ' + layerAt + ', not 1');
-    const stripAt = kids.findIndex((kid) => kid && kid.hitArea);
-    want(stripAt === kids.length - 1, 'the touch strip is at ' + stripAt + ' of ' + kids.length + ', not on top');
-    want(!!kids[stripAt].parentElement, 'the touch strip has no framework element, so a finger would miss it');
-    want(kids[stripAt].calls.fill === 0 && kids[stripAt].calls.rect === 0,
-        'the touch strip draws something, so it covers the score');
+    const plates = kids.filter((kid) => kid && kid.hitArea);
+    want(plates.length === game.COLUMNS, 'the face has ' + plates.length + ' touch plates, not ' + game.COLUMNS);
+    const highestLabel = kids.reduce((at, kid, i) => (kid && kid.component ? i : at), -1);
+    plates.forEach((plate) => {
+        want(kids.indexOf(plate) > highestLabel, 'a touch plate is under the words');
+        want(!!plate.parentElement, 'a touch plate has no framework element, so a finger would miss it');
+        want(plate.calls.fill === 0 && plate.calls.rect === 0,
+            'a touch plate draws something, so it covers the face');
+    });
+    // The plates have to cover the whole face and not overlap: one column each.
+    const each = game.WIDTH / game.COLUMNS;
+    plates.forEach((plate) => {
+        const box = plate.hitArea;
+        want(Math.abs(box.width - each) < 0.001, 'a plate is ' + box.width.toFixed(1) + ' px wide, not ' + each.toFixed(1));
+        want(box.height === game.HEIGHT, 'a plate is ' + box.height + ' px tall, not the whole face');
+    });
+    for (let x = 1; x < game.WIDTH; x += 7) {
+        const hits = plates.filter((plate) => x >= plate.hitArea.x && x <= plate.hitArea.x + plate.hitArea.width).length;
+        want(hits === 1 || (x === each * Math.round(x / each) && hits === 2),
+            x + ' px across is on ' + hits + ' plates');
+    }
 });
 
 check('the ship and three spare ships are drawn, no rocks yet', () => {
@@ -751,10 +859,26 @@ check('a touch anywhere starts the game', () => {
     const [, title, , hint] = labels(activeView);
     want(!/WAVE/i.test(face(activeView)), 'the face announced a wave: "' + face(activeView) + '"');
     want(title === '', 'the title is still on the face: "' + title + '"');
-    want(/Tap to fire/.test(hint), 'the hint says "' + hint + '"');
+    want(/take aim/.test(hint), 'a fresh round is waiting for a direction, but the hint says "' + hint + '"');
     want(Object.keys(live.field.rocks).length === 1, 'the stage showed ' + Object.keys(live.field.rocks).length + ' rocks at once, not the one that starts a wave');
     for (let i = 0; i < 90; i++) { fakeNow += 16; live.advance(16); }
     want(Object.keys(live.field.rocks).length === 3, 'the rest of wave one never arrived: the stage shows ' + Object.keys(live.field.rocks).length);
+});
+
+check('the hint says which of the two touches it wants', () => {
+    const g = live.state;
+    want(!g.ship.target, 'a fresh round already has a target');
+    want(/take aim/.test(labels(activeView)[3]), 'with nothing marked the hint is "' + labels(activeView)[3] + '"');
+    const rock = g.rocks[0];
+    const landed = tapAt(rock.x, 320);
+    want(landed === 'aim', 'the touch on the marked rock answered "' + landed + '"');
+    want(g.ship.target === rock, 'the touch did not take the rock');
+    want(/Tap to fire/.test(labels(activeView)[3]), 'with a rock marked the hint is "' + labels(activeView)[3] + '"');
+    g.rocks = g.rocks.filter((r) => r !== rock);
+    fakeNow += 16;
+    live.advance(16);
+    want(!g.ship.target, 'the target outlived its rock');
+    want(/take aim/.test(labels(activeView)[3]), 'with the target gone the hint is "' + labels(activeView)[3] + '"');
 });
 
 check('the rocks come down the face', () => {
@@ -770,10 +894,32 @@ check('the rocks come down the face', () => {
 check('a touch fires and the shot is drawn', () => {
     fakeNow += 500;
     const before = Object.keys(live.field.shots).length;
-    const what = tapAt(400, 400);
-    want(what === 'shot', 'the touch answered "' + what + '"');
+    const what = shootAt(400);
+    want(what === 'shot', 'the second touch answered "' + what + '"');
     want(Object.keys(live.field.shots).length === before + 1, 'the shot did not appear on the stage');
     want(live.state.shots.length === 1, 'the game holds ' + live.state.shots.length + ' shots');
+});
+
+check('the column a finger lands in is the choice the game hears', () => {
+    // End to end: a touch at 320 px is in the fifth column, whose middle is 360,
+    // and the rock near that column is the one that gets picked - not the nearer
+    // one on the far side of the face.
+    live.state.shots = [];
+    live.state.rocks = [
+        { id: 4301, size: 2, r: game.SIZES[2].r, x: 300, y: 300, vx: 0, vy: 0, rot: 0, spin: 0, shape: 0 },
+        { id: 4302, size: 3, r: game.SIZES[3].r, x: 900, y: 200, vx: 0, vy: 0, rot: 0, spin: 0, shape: 0 }
+    ];
+    fakeNow += 200;
+    tapAt(320, 100);
+    const picked = live.state.ship.target;
+    want(picked && picked.id === 4301, 'the touch at 320 px picked ' +
+        (picked ? 'the rock at ' + picked.x : 'nothing'));
+    const hoped = Math.atan2(picked.y - game.SHIP_Y, picked.x - game.SHIP_X);
+    want(Math.abs(live.state.ship.aim - hoped) < 0.001,
+        'the gun aims at ' + live.state.ship.aim.toFixed(3) + ', the picked rock is at ' + hoped.toFixed(3));
+    // And the column, not the finger: the middle of the plate is what reaches the
+    // game, which is 360 px, and the rock it takes is the one within reach of that.
+    want(Math.abs(picked.x - 360) <= game.TAP_REACH, 'the chosen rock is ' + Math.abs(picked.x - 360) + ' px from the column, past its reach');
 });
 
 check('a rock breaks: score, shards and the shake', () => {
@@ -786,7 +932,7 @@ check('a rock breaks: score, shards and the shake', () => {
         x: game.SHIP_X, y: 340, vx: 0, vy: 0, rot: 0, spin: 0, shape: 0
     }];
     for (let i = 0; i < 90; i++) { fakeNow += 16; live.advance(16); }
-    tapAt(640, 100);
+    shootAt(640);
     // Wait for the break to be drawn rather than for the score: an earlier step
     // may already have scored, so the score is not a signal here.
     for (let i = 0; i < 40 && live2() === 0; i++) { fakeNow += 16; live.advance(16); }
@@ -957,7 +1103,7 @@ check('a touch picks the round up exactly where it stopped', () => {
     const y = rock.y;
     for (let i = 0; i < 10; i++) { fakeNow += 16; live.advance(16); }
     want(rock.y > y, 'nothing moved after the resume: ' + y + ' -> ' + rock.y);
-    want(/Tap to fire/.test(labels(activeView)[3]), 'the hint is "' + labels(activeView)[3] + '"');
+    want(/aim|fire/.test(labels(activeView)[3]), 'the hint is "' + labels(activeView)[3] + '"');
 });
 
 check('one flick is one action, and the second swipe leaves', () => {

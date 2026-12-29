@@ -6,9 +6,11 @@
 // numbers drive the face and the preview.
 //
 // Jibo is on the bottom of the screen and cannot be steered, so this is the
-// turret half of Meteroids: rocks come down at him, the barrel swings onto
-// whichever one is nearest, and a touch fires along the barrel where it is at
-// that instant. A hit splits the rock into two pieces that fly off on their own.
+// turret half of Meteroids: rocks come down at him, and the gun goes to the rock
+// the finger picked - not to the nearest one, because the nearest rock is often
+// the one dropping harmlessly past him while another is on the line to his head.
+// The barrel swings onto the chosen rock, a touch fires along the barrel where it
+// is at that instant, and a hit splits the rock into two pieces that fly off.
 
 var WIDTH = 1280;
 var HEIGHT = 720;
@@ -26,7 +28,13 @@ var WAVE_MAX = 9;
 // wave nine. Every one of them has a floor, because a player who cannot win is not
 // being challenged, just beaten.
 var SPEED_STEP = 0.10;
-var SPAWN_MS = 420;
+// How far apart the rocks inside a wave leave. It went from 420 to 480 when the
+// gun started waiting for the finger: a rock now costs two touches instead of
+// one, so the same stream that gave one touch per rock room in 1.7 stops giving
+// two touches per rock room, and the game becomes hard in a way nobody asked
+// for. Giving the stream a little more spacing puts the two-touch game back
+// where the one-touch game was, with the choice of rock on top.
+var SPAWN_MS = 480;
 var SPEED_CAP = 2.4;
 
 // No rest between waves. A wave is still the thing that speeds the rocks up and
@@ -64,6 +72,17 @@ var MIX_CAP = 0.55;           // the widest it runs: 0.45x to 1.55x the wave
 var OVER_GAP = 900;
 var TURN_RATE = 4.5;
 
+// The face cannot hand a skill a finger's coordinates, only which of several
+// touch plates it landed on, so the face is cut into columns and a column is the
+// whole of the choice. COLUMNS is 16 across 1280 px: 80 px a column, wide enough
+// that a thumb lands in the one it aimed at, narrow enough to tell two rocks
+// apart. TAP_REACH is how far from the finger a rock still counts as picked,
+// a column and a half either side, so a touch on a rock's edge still takes it.
+var COLUMNS = 16;
+var TAP_REACH = 110;
+var AIM_TOL = 0.035;          // radians: "the barrel is on it" for the trigger
+var TAP_SKY_Y = 240;          // the height an empty touch is read as aiming at
+
 var COOLDOWN_MS = 100;
 var SHOT_SPEED = 1020;
 var SHOT_LIFE = 1100;
@@ -100,7 +119,7 @@ function create(options) {
         status: 'ready',
         seed: opts.seed || 20261227,
         seed0: opts.seed || 20261227,
-        ship: { x: SHIP_X, y: SHIP_Y, angle: -Math.PI / 2, aim: -Math.PI / 2 },
+        ship: { x: SHIP_X, y: SHIP_Y, angle: -Math.PI / 2, aim: -Math.PI / 2, target: null },
         rocks: [],
         queue: [],
         shots: [],
@@ -140,6 +159,7 @@ function startGame(g, now) {
     g.invulnUntil = now + 900;
     g.ship.angle = -Math.PI / 2;
     g.ship.aim = -Math.PI / 2;
+    g.ship.target = null;
     g.waveAt = now;
     wave(g, now);
 }
@@ -293,14 +313,46 @@ function threat(g) {
     return best;
 }
 
-// What the barrel is turning towards: the nearest rock, or straight up when the
-// sky is empty. The turn itself is slow enough to watch, so this is aim, not a
-// promise - the shot leaves wherever the barrel has got to.
+// A finger landed in one of the columns across the face, and this is what that
+// means: the rock it picked is the one nearest the finger, within reach, and the
+// gun starts swinging onto it. Nearest the finger, not nearest to him - the rock
+// about to reach him may be further away than one drifting off to the side, and
+// the player is the only one who can see which is which.
+function choose(g, x) {
+    var best = null;
+    var bestAt = 0;
+    for (var i = 0; i < g.rocks.length; i++) {
+        var off = Math.abs(g.rocks[i].x - x);
+        if (off > TAP_REACH) continue;
+        if (!best || off < bestAt) { best = g.rocks[i]; bestAt = off; }
+    }
+    // A touch a little off the rock the gun is already on is a trigger pull, not a
+    // new direction. Fingers drift, especially when a rock is being shot at
+    // quickly, and losing the aim to a sloppy second touch would be the game
+    // mishearing the player rather than the player missing.
+    if (!best && g.ship.target && g.rocks.indexOf(g.ship.target) >= 0 &&
+        Math.abs(g.ship.target.x - x) <= TAP_REACH) {
+        best = g.ship.target;
+    }
+    var aim = best
+        ? Math.atan2(best.y - g.ship.y, best.x - g.ship.x)
+        : Math.atan2(TAP_SKY_Y - g.ship.y, x - g.ship.x);
+    // True when the touch moved the gun: the same rock, or the same empty column,
+    // is not a new direction, and a touch that is not a new direction shoots.
+    var moved = g.ship.target !== best || Math.abs(aim - g.ship.aim) > AIM_TOL;
+    g.ship.target = best;
+    g.ship.aim = aim;
+    return moved;
+}
+
+// The barrel follows the rock the finger chose, and only that one. When it breaks
+// the gun holds the line it was on and waits to be told again: nothing swings to
+// a rock nobody picked, which is the whole of the aiming now.
 function track(g) {
-    var target = threat(g);
-    g.ship.aim = target
-        ? Math.atan2(target.y - g.ship.y, target.x - g.ship.x)
-        : -Math.PI / 2;
+    var target = g.ship.target;
+    if (!target) return null;
+    if (g.rocks.indexOf(target) < 0) { g.ship.target = null; return null; }
+    g.ship.aim = Math.atan2(target.y - g.ship.y, target.x - g.ship.x);
     return target;
 }
 
@@ -347,12 +399,24 @@ function hurt(g, now) {
     }
 }
 
-// 'start' when a touch began a game, 'shot' when it fired, '' when it did
-// nothing (still inside the cool-down, or the screen was still saying sorry).
-function tap(g, now) {
-    if (g.status === 'playing') return fire(g, now);
+// 'start' when a touch began a game, 'shot' when it fired, 'aim' when it turned
+// the gun and the gun was still coming round, '' when it did nothing (still
+// inside the cool-down, or the screen was still saying sorry).
+//
+// `x` is where the finger landed - the middle of the column it hit. Two jobs,
+// two touches: the touch that gives the gun a new direction only points it, and
+// every touch after that is the trigger. So the first touch on a rock swings the
+// gun and fires nothing; the next touch fires, even if the barrel is still on its
+// way round - and a shot from a barrel that has not arrived is a miss, which is
+// the player's own doing, not the game's.
+function tap(g, now, x) {
+    if (g.status === 'playing') {
+        if (typeof x === 'number' && choose(g, x)) return 'aim';
+        return fire(g, now);
+    }
     if (g.status === 'over' && now - g.overAt < OVER_GAP) return '';
     startGame(g, now);
+    if (typeof x === 'number') choose(g, x);
     return 'start';
 }
 
@@ -455,10 +519,14 @@ module.exports = {
     COOLDOWN_MS: COOLDOWN_MS,
     WAVE_GAP: WAVE_GAP,
     OVER_GAP: OVER_GAP,
+    COLUMNS: COLUMNS,
+    TAP_REACH: TAP_REACH,
+    AIM_TOL: AIM_TOL,
     create: create,
     startGame: startGame,
     tap: tap,
     fire: fire,
+    choose: choose,
     step: step,
     take: take,
     threat: threat

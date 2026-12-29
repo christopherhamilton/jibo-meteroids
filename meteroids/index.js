@@ -280,7 +280,7 @@ class MeteroidsSkill extends BeSkill {
         this.view = view;
         this.field = null;
         this.bg = null;
-        this.strip = null;
+        this.plates = null;
         this.lastAt = 0;
         this.paused = false;
         this.pausedAt = 0;
@@ -378,20 +378,35 @@ class MeteroidsSkill extends BeSkill {
 
         this.field = field.create(view.stage);
 
-        // Nothing drawn, so nothing is covered: this is only a target for a
-        // finger. Without it a touch would land on a label, and a label owns no
+        // Nothing drawn, so nothing is covered: these are only targets for a
+        // finger. Without them a touch would land on a label, and a label owns no
         // gesture, so the tap would go nowhere.
-        var strip = new PIXI.Graphics();
-        strip.interactive = true;
-        strip.buttonMode = true;
-        strip.hitArea = new PIXI.Rectangle(0, 0, WIDTH, HEIGHT);
-        view.stage.addChild(strip);
-        this.strip = strip;
+        //
+        // One plate per column, not one plate for the whole face, because the
+        // framework hands the callback no coordinates - the plate a finger lands
+        // on is the only thing that reaches the game, and the plate is therefore
+        // the choice of rock. Columns are disjoint, so exactly one answers.
+        var columns = game.COLUMNS || 16;
+        var each = WIDTH / columns;
+        this.plates = [];
+        for (var i = 0; i < columns; i++) {
+            var plate = new PIXI.Graphics();
+            plate.interactive = true;
+            plate.buttonMode = true;
+            plate.hitArea = new PIXI.Rectangle(i * each, 0, each, HEIGHT);
+            view.stage.addChild(plate);
+            this.plates.push(plate);
+            var tap = this.hit(i * each + each / 2);
+            plate.on('pointertap', tap);
+            plate.on('tap', tap);
+            this.zone(plate, tap);
+        }
+    }
 
-        var tap = () => this.tap();
-        strip.on('pointertap', tap);
-        strip.on('tap', tap);
-        this.zone(strip, tap);
+    // A plate's callback. The middle of its column is where a finger on it is
+    // taken to be, which is all the accuracy the face has to offer.
+    hit(x) {
+        return () => this.tap(x);
     }
 
     // The robot's own hit test finds the display under the finger and fires the
@@ -419,7 +434,7 @@ class MeteroidsSkill extends BeSkill {
                     false, false, views.GESTURE.SWIPE_DOWN);
             }
         } catch (error) { /* the view still has its own swipe-down */ }
-        this.stripElement = element;
+        this.plateElement = element;
         return element;
     }
 
@@ -579,7 +594,7 @@ class MeteroidsSkill extends BeSkill {
 
     // ---- the touch ---------------------------------------------------------
 
-    tap() {
+    tap(x) {
         if (this.closed || !this.view || !this.state) return '';
         if (this.dragged()) return '';
         if (this.rawNow() - this.swipedAt < TAP_AFTER_SWIPE) return '';
@@ -595,7 +610,7 @@ class MeteroidsSkill extends BeSkill {
             this.resume();
             return 'resume';
         }
-        var what = game.tap(this.state, this.now());
+        var what = game.tap(this.state, this.now(), x);
         if (what) this.advance(0);
         return what;
     }

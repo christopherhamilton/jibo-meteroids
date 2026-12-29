@@ -20,7 +20,10 @@ import matplotlib.pyplot as plt
 WHITE = "#ffffff"
 INK = "#050505"
 MUTED = "#8b8b8b"
-COLORS = ["#ff5a5a", "#6ecbff"]
+COLORS = ["#ff5a5a", "#6ecbff", "#9ae66e"]
+# Five bots play, three are drawn: the two rhythms and the one that has learned the
+# two touches. The slipping thumb and the careless pair add nothing a line can show.
+DRAWN = ["casual", "intent", "pair  (150 ms)"]
 ENOUGH = 5          # a wave needs this many runs before its median means anything
 
 
@@ -35,7 +38,10 @@ def main():
 
     games = max(w["played"] for waves in data.values() for w in waves)
 
-    for at, (name, waves) in enumerate(data.items()):
+    picked = [(name, waves) for name, waves in data.items()
+              if any(name.startswith(d) for d in DRAWN)]
+
+    for at, (name, waves) in enumerate(picked):
         colour = COLORS[at % len(COLORS)]
         shown = [w for w in waves if w["played"] >= ENOUGH]
         drawn = shown[-1]["wave"]

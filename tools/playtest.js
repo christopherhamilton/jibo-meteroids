@@ -6,11 +6,15 @@
 //   node tools/playtest.js            40 games of each player
 //   node tools/playtest.js 200        more games, steadier medians
 //
-// The barrel turns onto the nearest rock on its own but a touch fires along the
-// barrel, so a shot can miss - and these bots never wait for the gun. The only
-// thing a person brings here is a tapping rhythm: a casual thumb at about twice a
-// second that gets distracted, and an intent one at four. Neither is perfect, and
-// both are why the numbers below are honest, and why a real player beats them.
+// Two touches per rock: the one that gives the gun a new direction only points
+// it, the next one fires along the barrel wherever it has got to. So a bot is a
+// rhythm plus a habit. A casual thumb at about twice a second that gets
+// distracted (it taps once and the gun swings; it taps again and may still be
+// swinging), an intent one at four, a third that keeps touching the column
+// beside the rock it meant, and two that have learned to tap twice on the same
+// rock - the pair is short when the player is watching, long when they are not.
+// The shorter the pair, the more often the second touch lands on a barrel that
+// has arrived, which is the whole skill of the game.
 
 const path = require('path');
 const game = require(path.join(__dirname, '..', 'meteroids', 'game.js'));
@@ -21,11 +25,26 @@ const LIMIT = 8 * 60 * 1000;          // nobody plays for ten minutes; stop ther
 
 const PLAYERS = [
     { name: 'casual  (~2 taps/s)', mean: 520, fumble: 0.04, pause: 0.03 },
-    { name: 'intent  (~4 taps/s)', mean: 240, fumble: 0.02, pause: 0.01 }
+    { name: 'intent  (~4 taps/s)', mean: 240, fumble: 0.02, pause: 0.01 },
+    { name: 'slipping (~2 taps/s)', mean: 520, fumble: 0.04, pause: 0.03, slip: 0.5 },
+    { name: 'pair  (150 ms)', mean: 520, fumble: 0.04, pause: 0.03, pair: 150 },
+    { name: 'pair, careless (400 ms)', mean: 520, fumble: 0.04, pause: 0.03, pair: 400 }
 ];
 
 let seed = 424242;
 function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+
+function nearestRock(g) {
+    let best = null;
+    let bestAt = 0;
+    for (const rock of g.rocks) {
+        const dx = rock.x - g.ship.x;
+        const dy = rock.y - g.ship.y;
+        const at = dx * dx + dy * dy;
+        if (!best || at < bestAt) { best = rock; bestAt = at; }
+    }
+    return best;
+}
 
 function nextGap(p) {
     if (rnd() < p.fumble) return 700 + rnd() * 500;      // hit the wrong part of the face
@@ -40,6 +59,7 @@ function play(player, seedValue) {
 
     const waves = [];
     let sinceTap = 0;
+    let pending = 0;          // when the second touch of a pair is due
     let waveStart = now;
     let waveHits = 0;
     let lastWave = g.wave;
@@ -48,9 +68,25 @@ function play(player, seedValue) {
 
     while (g.status === 'playing' && now - 1000 < LIMIT) {
         sinceTap += DT;
-        if (g.rocks.length && sinceTap >= nextGap(player)) {
+        if (pending && now >= pending) {
+            // The second touch of a pair: same rock, wherever it has drifted to,
+            // which is where a person who is watching would put it.
+            pending = 0;
+            if (g.rocks.length) {
+                const shot = g.ship.target && g.rocks.indexOf(g.ship.target) > -1
+                    ? g.ship.target : nearestRock(g);
+                game.tap(g, now, shot.x);
+            }
+        } else if (g.rocks.length && sinceTap >= nextGap(player)) {
             sinceTap = 0;
-            game.tap(g, now);
+            // The rock a player goes for without thinking: the nearest one. A
+            // slipping thumb lands a column or two beside it and shoots whatever
+            // is there instead, which is the miss this game is made of.
+            const x = nearestRock(g).x;
+            const wrong = player.slip && rnd() < player.slip
+                ? (rnd() < 0.5 ? -160 : 160) : 0;
+            const what = game.tap(g, now, x + wrong);
+            if (what === 'aim' && player.pair) pending = now + player.pair;
         }
         game.step(g, DT, now);
 

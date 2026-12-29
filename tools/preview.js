@@ -28,6 +28,15 @@ function advanceShards(list, dt) {
     return list.filter((bit) => bit.left > 0);
 }
 
+// The corner marks field.js puts on the chosen rock, written down the same way
+// it decides to show them: a target that is still in the sky, in a live round.
+function aimOf(g) {
+    const chosen = g.ship.target;
+    if (!chosen || g.status !== 'playing') return null;
+    if (g.rocks.indexOf(chosen) < 0) return null;
+    return { x: chosen.x, y: chosen.y, r: chosen.r, rot: chosen.rot };
+}
+
 function capture(g, shards, name, opts) {
     const o = opts || {};
     const hud = screens.hud(g, { paused: !!o.paused, scores: o.scores, entry: o.entry });
@@ -42,6 +51,7 @@ function capture(g, shards, name, opts) {
         status: g.status,
         paused: !!o.paused,
         ship: { x: g.ship.x, y: g.ship.y, angle: g.ship.angle },
+        aim: aimOf(g),
         lives: g.lives,
         rocks: g.rocks.map((r) => ({ x: r.x, y: r.y, r: r.r, rot: r.rot, size: r.size, shape: r.shape })),
         shots: g.shots.map((s) => ({ x: s.x, y: s.y })),
@@ -67,20 +77,27 @@ const g = game.create({ seed: 168 });
 let shards = [];
 capture(g, shards, 'title', { scores: [] });
 
-// 2. The first rocks, two shots in the air, the ship turned at the nearest one.
+// 2. The first rocks: one touch put the gun on a rock and marked it, the next
+//    touch sent a shot off along the barrel, still swinging.
 game.startGame(g, now);
 for (let i = 0; i < 280; i++) shards = run(g, 16, shards);
-game.tap(g, now += 100);
+const goal = g.rocks[0];
+game.tap(g, now += 100, goal.x);
 for (let i = 0; i < 4; i++) shards = run(g, 16, shards);
-game.tap(g, now += 140);
+game.tap(g, now += 140, goal.x);
 for (let i = 0; i < 6; i++) shards = run(g, 16, shards);
 capture(g, shards, 'first rocks');
 
-// 3. A rock breaking close in, the debris on its way down.
-g.rocks = [{ id: 77, size: 3, r: game.SIZES[3].r, x: game.SHIP_X + 90, y: 300, vx: 0, vy: 0, rot: 0.4, spin: 0, shape: 1 }];
+// 3. A rock breaking close in, the debris on its way down. The gun is already
+//    on it by the time this frame opens, so the first touch here is a shot.
+const close = { id: 77, size: 3, r: game.SIZES[3].r, x: game.SHIP_X + 90, y: 300, vx: 0, vy: 0, rot: 0.4, spin: 0, shape: 1 };
+g.rocks = [close];
 g.shots = [];
-for (let i = 0; i < 3; i++) shards = run(g, 16, shards);
-game.tap(g, now += 200);
+g.ship.target = null;
+// One touch puts the gun on it, the barrel comes round, the next touch shoots.
+game.tap(g, now += 200, close.x);
+for (let i = 0; i < 24; i++) shards = run(g, 16, shards);
+game.tap(g, now += 60, close.x);
 const before = g.score;
 for (let i = 0; i < 40 && g.score === before; i++) shards = run(g, 16, shards);
 for (let i = 0; i < 24; i++) shards = run(g, 16, shards);
@@ -93,6 +110,7 @@ capture(g, shards, 'paused', { paused: true });
 g.score = 1450;
 g.lives = 1;
 g.invulnUntil = 0;
+g.ship.target = null;
 g.rocks = [{ id: 78, size: 1, r: game.SIZES[1].r, x: game.SHIP_X, y: game.SHIP_Y, vx: 0, vy: 0, rot: 0, spin: 0, shape: 2 }];
 for (let i = 0; i < 6; i++) shards = run(g, 16, shards);
 const kept = { scores: [{ initials: 'BOB', score: 3110 }], last: 'JCH' };

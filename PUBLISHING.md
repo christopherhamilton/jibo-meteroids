@@ -4,14 +4,15 @@ The Store does not take uploads. It lists **public GitHub repositories**, and ro
 download a **published release** from one. So there are four steps: put the files on
 GitHub, cut a release, ask the Store to list it, and wait for a person to merge it.
 
-**Where it stands (2026-12-29).** Steps 1 and 2 are done for 1.7.3:
-`https://github.com/christopherhamilton/jibo-meteroids` is public, and release `v1.7.3`
-carries `jibo-meteroids-kit-1.7.3.zip`. Step 3 is
+**Where it stands (2026-12-29).** Steps 1 and 2 are done: the repository at
+`https://github.com/christopherhamilton/jibo-meteroids` is public, and releases `v1.7.1`,
+`v1.7.3` and `v1.8.0` each carry their kit. Step 3 is
 [JRG5x1/store#13](https://github.com/JRG5x1/store/pull/13), open and waiting on a person.
-**1.7.3 is the current build**: 1.7.2 fixed the initials (one touch typed three letters) and
-1.7.3 made the barrel the thing that aims, so a shot fired early misses. A release only needs
-three version bumps committed (they are already made here), `sh tools/build.sh`, the push,
-and a new tag `v1.7.3` with the new ZIP attached. The listing PR is once.
+**1.8.0 is the current build**: 1.7.2 fixed the initials (one touch typed three letters),
+1.7.3 made the barrel the thing that aims, and 1.8.0 made the touch pick the rock instead of
+the game picking the nearest one. A release only needs three version bumps committed (they
+are already made here), `sh tools/build.sh`, the push, and a new tag `v1.8.0` with the new
+ZIP attached. The listing PR is once.
 
 Everything the Store wants is already in this folder:
 
@@ -22,7 +23,7 @@ Everything the Store wants is already in this folder:
 | `banner.png` | project root | 1280 × 720 (16:9), 36 KB — the Store card picture |
 | `README.md` | project root | its first paragraph becomes the card's description |
 | the skill itself | `meteroids/` | one folder, one `package.json` |
-| the installer | `jibo-meteroids-kit-1.7.3.zip` | the release download |
+| the installer | `jibo-meteroids-kit-1.8.0.zip` | the release download |
 
 `tools/` and `preview/` are fine to publish too — the Store ignores them, and the other
 skill repos in the Store carry their own tooling the same way.
@@ -48,9 +49,9 @@ Robots install only published releases. Branch commits and drafts are ignored, a
 always uses the **latest stable** release.
 
 1. On the repo, open **Releases → Draft a new release**.
-2. Tag: `v1.7.3` — create it on the default branch.
-3. Title: `Meteroids 1.7.3`.
-4. Attach `jibo-meteroids-kit-1.7.3.zip` (there is only one ZIP, so its name does not matter —
+2. Tag: `v1.8.0` — create it on the default branch.
+3. Title: `Meteroids 1.8.0`.
+4. Attach `jibo-meteroids-kit-1.8.0.zip` (there is only one ZIP, so its name does not matter —
    with two or more, the one named `<repository>.zip` is the one used).
 5. **Publish release**.
 
@@ -99,13 +100,15 @@ From the [Store Guidelines](https://store.5x1.com/guidelines.html):
 - **Clean install and close:** the skill opens from the menu, closes with a swipe, and its only
   stored file is the high score in `/opt/jibo/Knowledge/jibo-meteroids/`.
 
-The *test it on a real robot* box is ticked: it has been installed through BEacon and played on
-a physical Jibo (2026-12-28), on top of the 45-check harness that drives the framework's own
-event path. Say both in a PR to this Store — the robot run is the part a reviewer cares about.
+The *test it on a real robot* box is ticked, and it is 1.7.1 that earned it: installed through
+BEacon and played on a physical Jibo (2026-12-28). Everything after that — 1.7.2, 1.7.3 and
+1.8.0 — runs in the 51-step harness that drives the framework's own event path and has not
+been back on the robot. Say exactly that in a PR to this Store: the robot run is the part a
+reviewer cares about, and overclaiming it would be worse than the gap.
 
 ## Shorthand
 
 Public repo with `manifest.json`, `icon.png`, `banner.png` and a README → release tagged
-`v1.7.3` with the kit ZIP attached → one-line PR to `JRG5x1/store` → wait for review. Later
+`v1.8.0` with the kit ZIP attached → one-line PR to `JRG5x1/store` → wait for review. Later
 versions: raise `version` in `manifest.json` (and `meteroids/package.json` and
 `screens.VERSION`), rebuild the ZIP, publish a new release.

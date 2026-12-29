@@ -98,6 +98,26 @@ function drawShot() {
     return gfx;
 }
 
+// Four corner marks around the rock the finger picked. The gun follows one rock at
+// a time, and a rock you chose three seconds ago is not something to remember -
+// the mark says which one the next touch will shoot.
+function drawAim() {
+    var PIXI = global.PIXI;
+    var gfx = new PIXI.Graphics();
+    var r = 30;
+    var arm = 12;
+    gfx.lineStyle(3, WHITE, 0.65);
+    var corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (var i = 0; i < 4; i++) {
+        var sx = corners[i][0];
+        var sy = corners[i][1];
+        gfx.moveTo(sx * r, sy * (r - arm));
+        gfx.lineTo(sx * r, sy * r);
+        gfx.lineTo(sx * (r - arm), sy * r);
+    }
+    return gfx;
+}
+
 function drawShard() {
     var PIXI = global.PIXI;
     var gfx = new PIXI.Graphics();
@@ -120,9 +140,13 @@ function create(stage) {
         shots: {},
         shards: [],
         ship: drawShip(1),
+        aim: drawAim(),
         lives: [],
         shake: 0
     };
+    field.aim.visible = false;
+    if (!field.aim.scale) field.aim.scale = { x: 1, y: 1 };
+    layer.addChild(field.aim);
     layer.addChild(field.ship);
     for (var i = 0; i < 5; i++) {
         var life = drawShip(0.55);
@@ -255,6 +279,28 @@ function sync(field, g, now) {
     }
     for (i in field.shots) {
         if (!flying[i]) kill(field, field.shots, i);
+    }
+
+    // The rock the gun is on gets the corner marks, so the choice is on the face
+    // and not in the player's head. Nothing chosen, nothing marked.
+    var aim = field.aim;
+    var chosen = g.ship.target;
+    var marked = null;
+    if (chosen && g.status === 'playing') {
+        for (i = 0; i < g.rocks.length; i++) {
+            if (g.rocks[i] === chosen) { marked = chosen; break; }
+        }
+    }
+    if (marked) {
+        aim.visible = true;
+        aim.x = marked.x;
+        aim.y = marked.y;
+        aim.rotation = marked.rot;
+        var scale = (marked.r + 12) / 30;
+        aim.scale.x = scale;
+        aim.scale.y = scale;
+    } else {
+        aim.visible = false;
     }
 
     var ship = field.ship;

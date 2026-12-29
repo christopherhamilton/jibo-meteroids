@@ -1,7 +1,7 @@
 # Jibo Meteroids — 5x1 / BEacon installer
 
 The 1979 arcade cabinet, as much of it as a face and one finger can carry:
-`jibo-meteroids-kit-1.7.3.zip`. The file name carries the version, so an older download
+`jibo-meteroids-kit-1.8.0.zip`. The file name carries the version, so an older download
 sitting in your Downloads folder can never be mistaken for this one.
 
 **The name.** *Asteroids* is Atari's trademark for its 1979 game, so this build is
@@ -9,9 +9,9 @@ sitting in your Downloads folder can never be mistaken for this one.
 (*meteoroid*) hiding in it. Nothing here uses Atari's code, art or name.
 
 White wireframe rocks on a black sky, falling toward a little ship at the bottom of his
-screen. Touch the face and he fires at whichever rock is closest. Hit a big one and it
-breaks into two mediums; hit a medium and it breaks into two smalls; hit a small one and
-it is gone. Every piece that comes off a rock keeps falling at you. Three lives, and the
+screen. Touch a rock and the gun turns to it; touch again and it fires along the barrel
+wherever it has got to, hit or miss. Hit a big one and it breaks into two mediums; hit a
+medium and it breaks into two smalls; hit a small one and it is gone. Every piece that comes off a rock keeps falling at you. Three lives, and the
 score is worth more the smaller the thing you hit — 20 for a big rock, 50 for a medium,
 100 for a small.
 
@@ -19,25 +19,43 @@ score is worth more the smaller the thing you hit — 20 for a big rock, 50 for 
 
 1. Build the ZIP (or use the one already here): `sh tools/build.sh`
 2. On the Jibo, open BEacon: `http://<jibo-ip>:8123` → **Store** → **Upload ZIP** →
-   `jibo-meteroids-kit-1.7.3.zip`. Upload the ZIP file itself. On the zo.pub page click the
-   `jibo-meteroids-kit-1.7.3.zip` row, or use the direct link; do **not** use the page's *download
+   `jibo-meteroids-kit-1.8.0.zip`. Upload the ZIP file itself. On the zo.pub page click the
+   `jibo-meteroids-kit-1.8.0.zip` row, or use the direct link; do **not** use the page's *download
    all* button. That button wraps every file in a second ZIP, and BEacon refuses it with
    "ZIP needs one root manifest.json, optionally inside one folder" — the same message an
    unrelated ZIP gets, because what arrived has no `manifest.json` in it at all.
    The download is one file, no page and no buttons:
-   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.7.3.zip`. If the file in
+   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.8.0.zip`. If the file in
    your Downloads folder will not install, open it and look at the top level: it must contain
    `manifest.json`, `icon.png` and a `meteroids` folder, and nothing else above them.
 3. Launch **Jibo Meteroids** from the menu, or say one of its phrases: "Hey Jibo, play
    meteroids", "meteroids", "meteoroids", "space rocks", "shoot the rocks", "rock
    blaster" or "meteor game".
+1.8.0 is the aiming, and it is the change you asked for: **the tap carries your choice, not
+the computer's.** The old build swung the gun onto whichever rock was nearest, so the gun
+could be pointing at something you had not chosen. Now:
+
+- **Your first touch picks the rock.** The gun turns to the one your finger landed on, and
+  four little corner marks appear around it so you can see what you have picked.
+- **Every touch after that is the shot.** It leaves along the barrel at that instant, so a
+  touch while the gun is still coming round goes past the rock. If you miss, you miss.
+- **A touch that drifts a little keeps your rock** rather than changing your mind: anything
+  within about an inch and a half of the marked rock still counts as the trigger.
+- **The bottom line says which touch it wants** — `Tap a rock to take aim` until something
+  is marked, `Tap to fire` after. When the marked rock is gone it goes back to the first one,
+  because the gun then has nothing to shoot at until you pick something.
+
+The rocks come a shade less thickly than in 1.7 (480 ms apart inside a batch instead of
+420) so that two touches per rock still fit where one used to.
+
 1.7.3 changes how the gun works, and it is the change the robot asked for: **the shot leaves
 the barrel, not the rock.** The barrel swings onto the nearest rock at a speed you can watch
 (four and a half radians a second, about a quarter turn in a fifth of a second), and a touch
 fires along it at the instant it lands. Point it at the rock and the shot goes in; touch while
 it is still coming round, or let a fast rock slide out of the line, and the shot goes past.
 Nothing aims for you any more: if you miss, you miss. The barrel is drawn, so what it will hit
-is on the screen before you touch it.
+is on the screen before you touch it. 1.8.0 keeps every number in this paragraph and changes
+only *which* rock the barrel swings to: the one you touched, not the nearest one.
 
 1.7.2 changed one thing, and it is the one thing that did not work: **the initials.** A tap
 on this robot reaches the skill more than once for the same finger — the framework's hit
@@ -72,33 +90,42 @@ everywhere else.
 
 The ZIP has `manifest.json` and `icon.png` at the top plus one package folder one level
 down (`meteroids/`). BEacon's own check is the same one written down at docs.5x1.com/skills/anatomy;
-`node tools/check-zip.js ../jibo-meteroids-kit-1.7.3.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
+`node tools/check-zip.js ../jibo-meteroids-kit-1.8.0.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
 that is a different platform.
 
 ## How you play it
 
-**Touch anywhere to fire, and the shot follows the gun.** He sits at the bottom of the screen
-and cannot be steered; the barrel swings by itself onto whichever rock is nearest, and a
-touch fires along the barrel where it has got to at that moment. Misses are real: the swing
-takes time (a quarter turn in about a fifth of a second), so a touch that lands while the gun
-is still coming round is a shot into the sky, and a fast rock can slide out of the line
-between the shot leaving and the shot arriving. What the barrel will hit is on the screen
-before you touch it — that is the whole of the aiming.
+**Two touches: one to aim, one to shoot.** He sits at the bottom of the screen and cannot be
+steered. The first touch on a new rock turns the gun to it and marks it with four corner
+brackets - no shot. The next touch fires along the barrel where it has got to at that
+instant, so if you touch again while the gun is still swinging the shot goes wide of the
+marked rock. That is the whole of the aiming, and it is why you choose the rock instead of
+the game choosing it for you: the nearest rock may be the one that is no threat at all, and a
+rock further off may be the one about to reach you, or the fat one worth twenty points, or
+the pebble worth a hundred.
 
-There is a reason it is not done by the finger instead: this runtime does not hand a skill a
-usable finger position. The touch arrives as a framework action whose callback is called with
-no arguments, and the coordinates HammerJS had are gone by then. A skill that wanted them
-would have to register its own gesture on the face, which risks a second tap for every finger
-on top of the framework's own. So the gun aims, the player times the touch, and every rock is
-aimed at him when it appears, which is why the nearest one is always the real threat.
+A touch that drifts up to about 110 px from the marked rock keeps the rock and fires, because
+fingers drift and losing your aim mid-tap would be the game mishearing you. A touch further
+away is a new choice: the gun turns there and the shot waits for the next touch.
 
-- **Fire rate** — one shot per 100 ms, five in the air at once.
+How the face is divided, and why: this runtime does not hand a skill the finger's
+coordinates. A touch arrives as a framework action on whichever display the finger landed
+on, and the display it landed on is the only thing the skill is told. So the face is cut into
+**sixteen columns**, each with its own invisible plate, and the column you land in is the
+choice the game hears; the finger's height is not known and does not matter (a touch near
+the bottom of the face aims at the sky above unless it lands on a rock). Sixteen columns is
+about an inch of face each, which is finer than a rock at the top of the screen and coarser
+than one at the bottom, and it is the same mechanism the snake game already uses for its
+four quarters.
+
+- **Fire rate** — one shot per 100 ms, five in the air at once, and a shot costs one touch
+  on top of the touch that aimed the gun.
 - **Three lives.** A rock that reaches you costs one, and you get a blink of safety
   afterwards — 1.8 seconds at the start, down to 0.7 by wave twelve. The little ships under
   the score are what is left.
 - **No breaks, and no wave counter.** Three rocks in the first, one more each time, up to
   nine, arriving as a stream rather than a wall: the first leaves as the sky clears and the
-  rest follow about half a second apart, unevenly. The next batch leaves **0.26 seconds**
+  rest follow about half a second apart (0.48 s, mostly), unevenly. The next batch leaves **0.26 seconds**
   after the sky is clear — up to a quarter longer, so it is not a metronome — which is a
   breath, not a rest: the rocks simply keep coming. The number of the wave is never shown,
   because there is nothing to wait for between them. It is still the thing that makes each
@@ -166,7 +193,7 @@ Everything that decides how the game feels is a number at the top of
 | `LIVES` | 3 | Lives per game |
 | `WAVE_FIRST` / `WAVE_MAX` | 3 / 9 | Rocks in wave one, and the ceiling |
 | `SPEED_STEP` / `SPEED_CAP` | 0.10 / 2.4 | How much faster each wave falls, and the fastest it ever gets |
-| `SPAWN_MS` | 420 | Gap between the rocks inside one wave, ms — each one actually lands between 0.55× and 1.55× this |
+| `SPAWN_MS` | 480 | Gap between the rocks inside one wave, ms — each one actually lands between 0.55× and 1.55× this. It was 420 until the gun started waiting for the finger; the rocks came a little less thickly so two touches per rock fit where one used to |
 | `CURL_MIN` / `CURL_MAX` / `CURL_LIFE` | 0.55 / 1.25 / 1.05 | How far off the line to him a rock enters, in radians, and how many seconds it takes to curl onto it (times 0.75–1.35 per rock) |
 | `SIDE_CHANCE` | 0.25 | Share of rocks that sweep in from a side edge instead of the top |
 | `MEDIUM_CHANCE` | 0.18 | Share of rocks that arrive already broken in two |
@@ -177,7 +204,9 @@ Everything that decides how the game feels is a number at the top of
 | `MIX_MIN` / `MIX_STEP` / `MIX_CAP` | 0.05 / 0.09 / 0.55 | How far either side of the wave's speed one rock can fall: the spread in wave one, how much wider it gets each wave, and the widest it ever runs |
 | `WAVE_GAP` | 260 | The breath before the next batch, ms — there is no rest, and no ramp on it |
 | `INVULN_MS` / `INVULN_MIN` / `INVULN_STEP` | 1800 / 700 / 90 | Blinking safety after a hit, its floor, and how much each wave eats off it |
-| `TURN_RATE` | 4.5 | How fast the barrel swings onto the nearest rock, radians a second — the number that decides how much a shot can miss |
+| `TURN_RATE` | 4.5 | How fast the barrel swings onto the rock you picked, radians a second — the number that decides how much a shot can miss |
+| `COLUMNS` / `TAP_REACH` | 16 / 110 | How many columns of the face the touch plates cut him into, and how far a touch may drift from the marked rock and still count as the trigger, px |
+| `AIM_TOL` / `TAP_SKY_Y` | 0.035 / 240 | How little a touch has to turn the gun before it counts as fire rather than a new choice, radians; and the height over the ship that a touch on empty sky is taken to mean, px |
 | `COOLDOWN_MS` | 100 | Fastest possible tap rate, ms |
 | `SHOT_SPEED` / `SHOT_MAX` | 1020 / 5 | Shot speed, px/s, and shots in the air |
 | `SIZES` | 3 / 2 / 1 | Radius, score and fall speed per rock size |
@@ -200,27 +229,37 @@ preview/screens.png` redraws the pictures in `preview/` from the same numbers.
 
 ## It gets harder
 
-`node tools/playtest.js` plays whole rounds with two stand-ins for people — a casual thumb
-that taps about twice a second and gets distracted, and an intent one at four taps a second
-— and prints what each wave asked of them. Sixty games each:
+`node tools/playtest.js` plays whole rounds with five stand-ins for people and prints what
+each wave asked of them. Sixty games each:
 
-| | casual (~2 taps/s) | intent (~4 taps/s) |
-| --- | --- | --- |
-| died in | 60 of 60 | 60 of 60 |
-| last wave: worst / median / best | 3 / 5 / 8 | 4 / 8 / 17 |
-| game length, median | 59 s | 98 s |
-| score, median | 3,680 | 9,570 |
+| | casual (~2 taps/s) | intent (~4 taps/s) | pair, 150 ms | pair, careless, 400 ms | slipping |
+| --- | --- | --- | --- | --- | --- |
+| died in | 60 of 60 | 60 of 60 | 60 of 60 | 60 of 60 | 60 of 60 |
+| last wave: worst / median / best | 2 / 3 / 6 | 3 / 5 / 9 | 2 / 4 / 7 | 1 / 3 / 6 | 2 / 2 / 4 |
+| game length, median | 40 s | 64 s | 52 s | 40 s | 27 s |
+| score, median | 1,560 | 4,370 | 2,720 | 1,770 | 390 |
 
-The bots cannot watch the barrel — they tap on a rhythm, whichever rock is nearest, hit or
-miss — so the table is the shape of the curve rather than a prediction. A person who waits
-for the gun to come round does better than either column: these are the numbers for playing
-the game badly on purpose, which is why 1.7.3 costs the bots about a wave and a third of the
-score compared with the auto-aimed 1.7.0.
+The first three tap on a rhythm at the nearest rock, which is the best a player can do
+without thinking; **pair** is a thumb that has learned the rule and touches the same rock
+twice, 150 ms apart, so the second touch lands on a barrel that has already arrived;
+**pair, careless** is that thumb with a slower second touch, and **slipping** is one that
+keeps landing a column or two beside the rock it meant and never quite gets there.
 
-Waves one to three are the same easy chore for both: nothing comes near. From wave four the
-rocks are falling faster than a casual tap rate can clear them, so the closest one stops
-retreating and starts hovering at the ship; an intent player holds out past wave seven before
-that happens. The bot is not a person and never flinches at the right moment, so treat the
+Two touches per rock is the whole of the difference from 1.7.3, and it costs about a wave and
+a half: a rhythm-tapper used to spend every tap on a shot and now spends every other tap on
+turning the gun. The pair column is the one to read - a player who double-taps reaches wave
+four at the median against the five the auto-aiming 1.7.3 gave a casual thumb, which is the
+"a little more challenging" this build is for, and the bots that ignore the rule fall further.
+The other lever was the stream: the rocks come 480 ms apart instead of 420, which is what
+keeps the pair column where it is rather than at wave three. Spacing beyond that barely
+moves the numbers — at 700 ms the casual median is four and at 900 it is three again — so the
+difficulty is taps per rock, not rocks per second, and `TURN_RATE` barely matters to a bot
+that taps on a clock instead of waiting for the swing.
+
+Waves one to three are the same easy chore for every player: nothing comes near. From wave
+four the rocks are falling faster than a two-touch rhythm can clear them, so the closest one
+stops retreating and starts hovering at the ship; an intent player holds out past wave seven
+before that happens. The bot is not a person and never flinches at the right moment, so treat the
 numbers as the shape of the curve, not a prediction of your score. `preview/difficulty.png`
 is that table drawn. Three changes moved these numbers: the swooping sky of 1.3.0 is worth
 about one extra wave to a perfect aimer (median nine to eleven), because an arc is longer
@@ -235,7 +274,10 @@ thirty-two, because a player who clears the sky is no longer paid for with a wai
 casual thumb loses about ten seconds a round (82 s to 71 s) since nothing gives it time to
 breathe either. The gun of 1.7.3 costs both of them again — about a wave, and a third of the
 score — but that one is the bots' fault rather than the game's: they tap on a rhythm and
-never wait for the barrel.
+never wait for the barrel. The two touches of 1.8.0 cost the rhythm-tappers a wave and a half
+for the real reason and not the bots': half of every player's taps now turn the gun instead
+of firing, and the bots cannot tell the difference. The pair column is the fair reading of
+the change, and it is one wave below what 1.7.3 gave a casual thumb.
 
 ## What has been proven, and where
 
@@ -246,22 +288,29 @@ the initials: a name could not be typed, because one touch moved the letter on t
 That is what 1.7.2 fixed. The robot's own next complaint was the gun: touching the left of
 the face fired off to the right, because the shot was placed on the line to the nearest rock
 whatever the barrel was doing. 1.7.3 makes the barrel the thing that aims, so what the
-player sees and what the shot does are the same thing. **1.7.2 and 1.7.3 have not been on a
-robot** — the first things to try are a round that makes the top three (one tap per letter),
-and a round where you deliberately touch early to watch the shot go past. The harness, the ZIP check and the
+player sees and what the shot does are the same thing, and 1.8.0 puts the choice of rock in
+the finger instead of in the game. **1.7.2, 1.7.3 and 1.8.0 have not been on a robot** — the
+first things to try are a touch on a rock you did not want (it should mark that rock and only
+that rock), a second touch before the swing finishes (it should go past), and the bottom line
+switching from `Tap a rock to take aim` to `Tap to fire`. The harness, the ZIP check and the
 preview still gate every change before it reaches the robot.
 
 The touch is the part that took the most care, and it is worth knowing why: a real Jibo tap
-only fires through the framework's own hit test, so the whole face is one see-through plate
-with a gesture element on it rather than a target per rock. If a future build's touch ever
-stops landing, the reading and the fix are in `Projects/JiboSkills/AGENTS.md` (the
-`plate`/`Element` rule) — not in the game logic, which the harness covers.
+only fires through the framework's own hit test, and the framework's own hit test stops at
+the topmost display under the finger, so what a skill can learn is *which plate* was touched
+and nothing else. That is why the face is sixteen see-through columns rather than a target
+per rock: the column is the answer the robot actually gives, and every column carries its own
+gesture element. Two facts hold it up — a finger across a boundary lands on exactly one
+column, and the columns draw nothing, so they can sit over the words without hiding them. If
+a future build's touch ever stops landing, the reading and the fix are in
+`Projects/JiboSkills/AGENTS.md` (the `plate`/`Element` rule) — not in the game logic, which
+the harness covers.
 
 ## Putting it in the 5x1 Store
 
 The Store does not take uploads: it lists public GitHub repositories and installs their
 latest release. `PUBLISHING.md` is the four-step version of that — files at the repo root, a
-release tagged `v1.7.3` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
+release tagged `v1.8.0` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
 then a person reviews it. `banner.png` (1280 × 720) is the card picture the Store shows;
 `tools/build.sh` leaves it out of the ZIP, because the Store reads the README, the banner and
 the manifest from the release tag rather than from the download.

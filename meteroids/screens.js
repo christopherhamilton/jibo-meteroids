@@ -9,7 +9,7 @@
 
 var board = require('./board');
 
-var VERSION = '1.7.3';
+var VERSION = '1.8.0';
 
 function pad(value) {
     var text = String(Math.max(0, Math.floor(value || 0)));
@@ -79,7 +79,11 @@ function hud(g, opts) {
         return vm;
     }
 
-    vm.hint = 'Tap to fire';
+    // Two jobs, two touches, so the face says which one it is waiting for: a touch
+    // that should point the gun, or a touch that should pull the trigger. It goes
+    // back to "take aim" the moment the marked rock is gone, which is the only cue
+    // the player gets that the gun has nothing to shoot at.
+    vm.hint = g.ship.target ? 'Tap to fire' : 'Tap a rock to take aim';
     return vm;
 }
 
