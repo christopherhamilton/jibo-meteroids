@@ -3,13 +3,19 @@
 // Checks the installer ZIP against the rules BEacon enforces, so a failed
 // install on the robot is never a surprise. Run after build.sh:
 //
-//   node tools/check-zip.js ../jibo-phone-kit.zip
+//   node tools/check-zip.js
+//   node tools/check-zip.js ../jibo-meteroids-kit-1.7.2.zip
 
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const file = process.argv[2] || path.join(__dirname, '..', '..', 'jibo-phone-kit.zip');
+// The kit names itself after the manifest, so the default is this project's own ZIP and
+// not whatever happened to be next to it: this file came from the phone project and
+// defaulted to `jibo-phone-kit.zip` until 1.7.2, so the one command meant to catch a bad
+// installer was reading a different installer.
+const version = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.json'), 'utf8')).version;
+const file = process.argv[2] || path.join(__dirname, '..', '..', 'jibo-meteroids-kit-' + version + '.zip');
 const raw = fs.readFileSync(file);
 
 function fail(message) {

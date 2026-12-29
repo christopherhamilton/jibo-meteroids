@@ -1,7 +1,7 @@
 # Jibo Meteroids — 5x1 / BEacon installer
 
 The 1979 arcade cabinet, as much of it as a face and one finger can carry:
-`jibo-meteroids-kit-1.7.1.zip`. The file name carries the version, so an older download
+`jibo-meteroids-kit-1.7.3.zip`. The file name carries the version, so an older download
 sitting in your Downloads folder can never be mistaken for this one.
 
 **The name.** *Asteroids* is Atari's trademark for its 1979 game, so this build is
@@ -19,22 +19,35 @@ score is worth more the smaller the thing you hit — 20 for a big rock, 50 for 
 
 1. Build the ZIP (or use the one already here): `sh tools/build.sh`
 2. On the Jibo, open BEacon: `http://<jibo-ip>:8123` → **Store** → **Upload ZIP** →
-   `jibo-meteroids-kit-1.7.1.zip`. Upload the ZIP file itself. On the zo.pub page click the
-   `jibo-meteroids-kit-1.7.1.zip` row, or use the direct link; do **not** use the page's *download
+   `jibo-meteroids-kit-1.7.3.zip`. Upload the ZIP file itself. On the zo.pub page click the
+   `jibo-meteroids-kit-1.7.3.zip` row, or use the direct link; do **not** use the page's *download
    all* button. That button wraps every file in a second ZIP, and BEacon refuses it with
    "ZIP needs one root manifest.json, optionally inside one folder" — the same message an
    unrelated ZIP gets, because what arrived has no `manifest.json` in it at all.
    The download is one file, no page and no buttons:
-   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.7.1.zip`. If the file in
+   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.7.3.zip`. If the file in
    your Downloads folder will not install, open it and look at the top level: it must contain
    `manifest.json`, `icon.png` and a `meteroids` folder, and nothing else above them.
 3. Launch **Jibo Meteroids** from the menu, or say one of its phrases: "Hey Jibo, play
    meteroids", "meteroids", "meteoroids", "space rocks", "shoot the rocks", "rock
    blaster" or "meteor game".
-1.7.1 changes nothing you can see: the build is the same game, and the download simply
-carries its own version in the name so an older ZIP in the Downloads folder cannot be
-uploaded by mistake. Every number below — speeds, sizes, scores, the initials board — is
-1.7.0's.
+1.7.3 changes how the gun works, and it is the change the robot asked for: **the shot leaves
+the barrel, not the rock.** The barrel swings onto the nearest rock at a speed you can watch
+(four and a half radians a second, about a quarter turn in a fifth of a second), and a touch
+fires along it at the instant it lands. Point it at the rock and the shot goes in; touch while
+it is still coming round, or let a fast rock slide out of the line, and the shot goes past.
+Nothing aims for you any more: if you miss, you miss. The barrel is drawn, so what it will hit
+is on the screen before you touch it.
+
+1.7.2 changed one thing, and it is the one thing that did not work: **the initials.** A tap
+on this robot reaches the skill more than once for the same finger — the framework's hit
+test fires, and so do both of the plate's own Pixi tap events — so one touch walked the
+letter on three times and no name could be entered. The page now numbers the presses it
+sees, and a letter is only typed for a press that has not typed one already; a fast tapper
+is not slowed down, and Chrome's separate mouse copy of the touch is not counted at all.
+The same rule stops the tap that every downward flick drags along with it, so a swipe
+pauses and stays paused instead of picking the round straight back up. Nothing in the game
+itself changed: every number below — speeds, sizes, shapes, scores — is 1.7.0's.
 
 "Meteroids" is the launch word; "asteroids" is deliberately not one of the phrases, since
 that is the name this one is being kept away from. Adding it back is one line in
@@ -59,17 +72,25 @@ everywhere else.
 
 The ZIP has `manifest.json` and `icon.png` at the top plus one package folder one level
 down (`meteroids/`). BEacon's own check is the same one written down at docs.5x1.com/skills/anatomy;
-`node tools/check-zip.js ../jibo-meteroids-kit-1.7.1.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
+`node tools/check-zip.js ../jibo-meteroids-kit-1.7.3.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
 that is a different platform.
 
 ## How you play it
 
-**Touch anywhere to fire.** The ship does not steer — he sits at the bottom of the screen
-and turns to face whatever he is shooting at. Aiming at the nearest rock is done for you,
-because this runtime does not hand a skill a usable finger position: the same touch that
-arrives as a gesture arrives without coordinates. Auto-aim on the nearest rock keeps it a
-one-finger game that is actually playable, and every rock is aimed at him when it appears,
-so the nearest one is always the real threat.
+**Touch anywhere to fire, and the shot follows the gun.** He sits at the bottom of the screen
+and cannot be steered; the barrel swings by itself onto whichever rock is nearest, and a
+touch fires along the barrel where it has got to at that moment. Misses are real: the swing
+takes time (a quarter turn in about a fifth of a second), so a touch that lands while the gun
+is still coming round is a shot into the sky, and a fast rock can slide out of the line
+between the shot leaving and the shot arriving. What the barrel will hit is on the screen
+before you touch it — that is the whole of the aiming.
+
+There is a reason it is not done by the finger instead: this runtime does not hand a skill a
+usable finger position. The touch arrives as a framework action whose callback is called with
+no arguments, and the coordinates HammerJS had are gone by then. A skill that wanted them
+would have to register its own gesture on the face, which risks a second tap for every finger
+on top of the framework's own. So the gun aims, the player times the touch, and every rock is
+aimed at him when it appears, which is why the nearest one is always the real threat.
 
 - **Fire rate** — one shot per 100 ms, five in the air at once.
 - **Three lives.** A rock that reaches you costs one, and you get a blink of safety
@@ -109,7 +130,9 @@ so the nearest one is always the real threat.
   face has one input, so the letters are typed by **tapping for the next letter and
   holding still for about a second to keep it** - the letter inside the brackets is the
   one a tap changes, and the caret moves along by itself. Three kept letters save it, and
-  nothing has to be confirmed. The last name you used is already there next time, so a
+  nothing has to be confirmed. One touch is one letter: the robot reports the same finger
+  more than once, so the page numbers its presses and a press that has already typed one
+  does not type another. The last name you used is already there next time, so a
   second good round is two taps and a pause. A swipe down while typing also keeps it, so a
   stray flick cannot throw a round away. Below the third place he just says the score and
   the board is left alone; a score equal to the third place does not get in, so replaying
@@ -154,6 +177,7 @@ Everything that decides how the game feels is a number at the top of
 | `MIX_MIN` / `MIX_STEP` / `MIX_CAP` | 0.05 / 0.09 / 0.55 | How far either side of the wave's speed one rock can fall: the spread in wave one, how much wider it gets each wave, and the widest it ever runs |
 | `WAVE_GAP` | 260 | The breath before the next batch, ms — there is no rest, and no ramp on it |
 | `INVULN_MS` / `INVULN_MIN` / `INVULN_STEP` | 1800 / 700 / 90 | Blinking safety after a hit, its floor, and how much each wave eats off it |
+| `TURN_RATE` | 4.5 | How fast the barrel swings onto the nearest rock, radians a second — the number that decides how much a shot can miss |
 | `COOLDOWN_MS` | 100 | Fastest possible tap rate, ms |
 | `SHOT_SPEED` / `SHOT_MAX` | 1020 / 5 | Shot speed, px/s, and shots in the air |
 | `SIZES` | 3 / 2 / 1 | Radius, score and fall speed per rock size |
@@ -183,9 +207,15 @@ that taps about twice a second and gets distracted, and an intent one at four ta
 | | casual (~2 taps/s) | intent (~4 taps/s) |
 | --- | --- | --- |
 | died in | 60 of 60 | 60 of 60 |
-| last wave: worst / median / best | 3 / 6 / 9 | 8 / 13 / 32 |
-| game length, median | 71 s | 152 s |
-| score, median | 5,470 | 18,150 |
+| last wave: worst / median / best | 3 / 5 / 8 | 4 / 8 / 17 |
+| game length, median | 59 s | 98 s |
+| score, median | 3,680 | 9,570 |
+
+The bots cannot watch the barrel — they tap on a rhythm, whichever rock is nearest, hit or
+miss — so the table is the shape of the curve rather than a prediction. A person who waits
+for the gun to come round does better than either column: these are the numbers for playing
+the game badly on purpose, which is why 1.7.3 costs the bots about a wave and a third of the
+score compared with the auto-aimed 1.7.0.
 
 Waves one to three are the same easy chore for both: nothing comes near. From wave four the
 rocks are falling faster than a casual tap rate can clear them, so the closest one stops
@@ -203,14 +233,23 @@ Taking the rest out of the wave break in 1.6.0 moved the two players apart rathe
 together: the aimer's median held at thirteen but its best run went from twenty-four waves to
 thirty-two, because a player who clears the sky is no longer paid for with a wait, while the
 casual thumb loses about ten seconds a round (82 s to 71 s) since nothing gives it time to
-breathe either.
+breathe either. The gun of 1.7.3 costs both of them again — about a wave, and a third of the
+score — but that one is the bots' fault rather than the game's: they tap on a rhythm and
+never wait for the barrel.
 
 ## What has been proven, and where
 
-It has been installed on a real Jibo through BEacon and played there, not only in the
-harness — the owner's own robot, 2026-12-28, so the touch, the split rocks, the score and
-the initials board are running on the hardware rather than being predicted for it. The
-harness, the ZIP check and the preview still gate every change before it reaches the robot.
+1.7.0 was installed on a real Jibo through BEacon and played there, not only in the
+harness — the owner's own robot, 2026-12-28 — so the touch, the split rocks and the score are
+running on the hardware rather than being predicted for it. What the robot then showed was
+the initials: a name could not be typed, because one touch moved the letter on three times.
+That is what 1.7.2 fixed. The robot's own next complaint was the gun: touching the left of
+the face fired off to the right, because the shot was placed on the line to the nearest rock
+whatever the barrel was doing. 1.7.3 makes the barrel the thing that aims, so what the
+player sees and what the shot does are the same thing. **1.7.2 and 1.7.3 have not been on a
+robot** — the first things to try are a round that makes the top three (one tap per letter),
+and a round where you deliberately touch early to watch the shot go past. The harness, the ZIP check and the
+preview still gate every change before it reaches the robot.
 
 The touch is the part that took the most care, and it is worth knowing why: a real Jibo tap
 only fires through the framework's own hit test, so the whole face is one see-through plate
@@ -222,7 +261,7 @@ stops landing, the reading and the fix are in `Projects/JiboSkills/AGENTS.md` (t
 
 The Store does not take uploads: it lists public GitHub repositories and installs their
 latest release. `PUBLISHING.md` is the four-step version of that — files at the repo root, a
-release tagged `v1.7.1` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
+release tagged `v1.7.3` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
 then a person reviews it. `banner.png` (1280 × 720) is the card picture the Store shows;
 `tools/build.sh` leaves it out of the ZIP, because the Store reads the README, the banner and
 the manifest from the release tag rather than from the download.

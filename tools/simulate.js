@@ -52,6 +52,14 @@ function clean(seed) {
     return g;
 }
 
+// The barrel has to come round on its own now - a touch fires where it is
+// pointing - so a step that wants a hit has to give it the frames to get there.
+function train(g, now, frames) {
+    g.queue = [];
+    for (let i = 0; i < frames; i++) game.step(g, 16, (now += 16));
+    return now;
+}
+
 function rock(size, x, y, vx, vy) {
     return {
         id: 900 + size, size: size, r: game.SIZES[size].r,
@@ -272,17 +280,43 @@ check('every piece of a break falls', () => {
     want(pieces > 20, 'only ' + pieces + ' rocks appeared, so nothing was broken');
 });
 
-check('a touch fires at the nearest rock', () => {
+check('the barrel comes round onto the nearest rock by itself', () => {
     const g = clean(7);
     g.rocks = [rock(3, game.SHIP_X - 360, 240), rock(2, game.SHIP_X + 200, 300)];
-    const what = game.tap(g, 5000);
-    want(what === 'shot', 'a touch during play answered "' + what + '"');
-    want(g.shots.length === 1, 'one touch made ' + g.shots.length + ' shots');
-    const away = g.ship.aim;
-    want(Math.abs(away + Math.PI / 2) > 0.2, 'the ship did not turn off vertical: ' + away.toFixed(2));
     const near = g.rocks[1];
     const hoped = Math.atan2(near.y - game.SHIP_Y, near.x - game.SHIP_X);
-    want(Math.abs(away - hoped) < 0.001, 'the ship aimed at ' + away.toFixed(3) + ', nearest rock is at ' + hoped.toFixed(3));
+    g.ship.angle = -Math.PI / 2;
+    let now = 5000;
+    now = train(g, now, 1);
+    want(Math.abs(g.ship.aim - hoped) < 0.001, 'the barrel is pointed at ' + g.ship.aim.toFixed(3) + ', nearest rock is at ' + hoped.toFixed(3));
+    want(g.ship.angle !== g.ship.aim, 'the barrel snapped onto the rock in one frame instead of swinging');
+    now = train(g, now, 120);
+    want(Math.abs(g.ship.angle - hoped) < 0.01, 'after two seconds the barrel is at ' + g.ship.angle.toFixed(3) + ', the rock at ' + hoped.toFixed(3));
+    want(g.rocks.length === 2, 'the barrel shot something by itself: ' + g.rocks.length + ' rocks left');
+});
+
+check('a touch fires along the barrel, so an early touch misses', () => {
+    const g = clean(7);
+    const left = rock(3, game.SHIP_X - 420, 300);
+    left.id = 21;
+    g.rocks = [left];
+    g.ship.angle = -Math.PI / 2;
+    let now = 5000;
+    // Straight up, and the only rock is off to the left: the shot is a miss,
+    // which is the point - the gun is a gun, not a laser sight.
+    want(game.tap(g, now) === 'shot', 'the shot did not fire');
+    const first = g.shots[0];
+    want(Math.abs(first.vx) < 1, 'the shot left at ' + first.vx.toFixed(1) + ' across, away from the barrel');
+    want(first.vy < -100, 'the shot did not go up the barrel: vy ' + first.vy.toFixed(1));
+    for (let i = 0; i < 40; i++) game.step(g, 16, (now += 16));
+    want(g.score === 0, 'the shot hit the rock it was never pointed at: score ' + g.score);
+    want(g.rocks.length === 1, 'a rock left the sky without a hit');
+
+    // Now let the barrel come round and touch again.
+    now = train(g, now + 1000, 120);
+    want(game.tap(g, now) === 'shot', 'the second shot did not fire');
+    for (let i = 0; i < 60 && g.score === 0; i++) game.step(g, 16, (now += 16));
+    want(g.score === 20, 'the shot from the settled barrel scored ' + g.score);
 });
 
 check('the trigger has a cool-down and a full screen of shots', () => {
@@ -298,7 +332,7 @@ check('the trigger has a cool-down and a full screen of shots', () => {
 check('a hit splits a rock in two and scores', () => {
     const g = clean(7);
     g.rocks = [rock(3, game.SHIP_X, 300)];
-    let now = 4000;
+    let now = train(g, 4000, 60);
     want(game.tap(g, now) === 'shot', 'the shot did not fire');
     for (let i = 0; i < 60 && g.rocks.length === 1; i++) game.step(g, 16, (now += 16));
     want(g.score === 20, 'a large rock scored ' + g.score);
@@ -308,14 +342,14 @@ check('a hit splits a rock in two and scores', () => {
     want(g.best === 20, 'the best score did not follow the score: ' + g.best);
 
     g.rocks = [rock(2, game.SHIP_X, 300)];
-    now += 1000;
+    now = train(g, now + 1000, 60);
     game.tap(g, now);
     for (let i = 0; i < 60 && g.rocks.length === 1; i++) game.step(g, 16, (now += 16));
     want(g.score === 70, 'a medium rock came to ' + g.score + ', not 70');
     want(g.rocks.every((r) => r.size === 1), 'a medium did not break into smalls');
 
     g.rocks = [rock(1, game.SHIP_X, 300)];
-    now += 1000;
+    now = train(g, now + 1000, 60);
     game.tap(g, now);
     for (let i = 0; i < 60 && g.rocks.length === 1; i++) game.step(g, 16, (now += 16));
     want(g.score === 170, 'a small rock came to ' + g.score + ', not 170');
@@ -329,7 +363,7 @@ check('a shot leaves the far rock alone', () => {
     near.id = 11;
     far.id = 12;
     g.rocks = [near, far];
-    let now = 4000;
+    let now = train(g, 4000, 90);
     game.tap(g, now);
     for (let i = 0; i < 40 && g.score === 0; i++) game.step(g, 16, (now += 16));
     want(g.score === 20, 'the shot never reached the near rock');
@@ -443,7 +477,7 @@ check('the ramp is gentle at the start and capped at the end', () => {
 check('debris flies off and settles', () => {
     const g = clean(7);
     g.rocks = [rock(3, game.SHIP_X, 300)];
-    let now = 4000;
+    let now = train(g, 4000, 60);
     game.tap(g, now);
     for (let i = 0; i < 60 && g.score === 0; i++) game.step(g, 16, (now += 16));
     const pieces = g.rocks.slice();
@@ -743,22 +777,26 @@ check('a touch fires and the shot is drawn', () => {
 });
 
 check('a rock breaks: score, shards and the shake', () => {
-    // Put one large rock straight above him and shoot it.
+    // Put one large rock straight above him, let the barrel come round, and shoot.
+    const live2 = () => live.field.shards.filter((shard) => shard.live).length;
+    live.state.score = 0;
+    live.state.shots = [];      // a shot from the step before is still in the air
     live.state.rocks = [{
         id: 4242, size: 3, r: game.SIZES[3].r,
         x: game.SHIP_X, y: 340, vx: 0, vy: 0, rot: 0, spin: 0, shape: 0
     }];
-    fakeNow += 400;
+    for (let i = 0; i < 90; i++) { fakeNow += 16; live.advance(16); }
     tapAt(640, 100);
-    for (let i = 0; i < 60 && live.state.score === 0; i++) { fakeNow += 16; live.advance(16); }
+    // Wait for the break to be drawn rather than for the score: an earlier step
+    // may already have scored, so the score is not a signal here.
+    for (let i = 0; i < 40 && live2() === 0; i++) { fakeNow += 16; live.advance(16); }
     want(live.state.score === 20, 'the break scored ' + live.state.score);
-    const shards = live.field.shards.filter((shard) => shard.live).length;
-    want(shards > 0, 'no shards were made');
+    want(live2() > 0, 'no shards were made');
     want(live.field.shake >= 0, 'the shake went negative');
     want(Object.keys(live.field.rocks).length === 2, 'the stage shows ' + Object.keys(live.field.rocks).length + ' pieces, not 2');
     want(/SCORE 00020/.test(labels(activeView)[0]), 'the score line says "' + labels(activeView)[0] + '"');
     for (let i = 0; i < 60; i++) { fakeNow += 16; live.advance(16); }
-    const left = live.field.shards.filter((shard) => shard.live).length;
+    const left = live2();
     want(left === 0, 'the shards never died: ' + left + ' still flying');
 });
 
@@ -1195,6 +1233,109 @@ check('with no audio on the robot the game still runs', () => {
     const off = require(path.join(SKILL, 'sound.js')).create(false);
     off.shot();
     want(true, 'the sound module threw');
+});
+
+// The page the face is drawn in, as the skill finds it: listeners in the capture
+// phase on the window, and a touch with the numbers on it.
+function openPage() {
+    const handlers = {};
+    global.window = {
+        innerHeight: 720,
+        addEventListener(name, fn) { (handlers[name] = handlers[name] || []).push(fn); }
+    };
+    const fire = (name, point) => (handlers[name] || []).forEach((fn) => fn({
+        type: name,
+        changedTouches: [{ clientX: point.x, clientY: point.y }],
+        clientX: point.x, clientY: point.y,
+        preventDefault() {}
+    }));
+    return { fire: fire, close() { delete global.window; } };
+}
+
+check('one finger is one letter, because a touch arrives three times', () => {
+    const page = openPage();
+    try {
+        const typed = boot();
+        fakeNow += 1000;
+        typed.state.status = 'over';
+        typed.board = board.load(null);
+        typed.entry = board.open(typed.board, fakeNow);
+        typed.advance(0);
+        const [, title, , , before] = labels(activeView);
+        want(title === 'NEW HIGH SCORE', 'the face says "' + title + '" instead of asking for a name');
+        want(before === '[A]   A   A', 'the initials line reads "' + before + '"');
+        // One physical touch, delivered the way the robot delivers it: the plate's
+        // own pointertap, the plate's older tap, then the framework's hit test.
+        page.fire('touchstart', { x: 640, y: 500 });
+        page.fire('touchend', { x: 640, y: 500 });
+        tapAt(640, 500);
+        tapAt(640, 500);
+        tapAt(640, 500);
+        let line = labels(activeView)[4];
+        want(line === '[B]   A   A', 'one touch typed "' + line + '" instead of "[B]   A   A"');
+        // Chrome echoes the touch as a mouse press, and that echo is reported as
+        // yet another tap. It is the same finger, so it is no letter.
+        fakeNow += 5;
+        page.fire('mousedown', { x: 640, y: 500 });
+        page.fire('mouseup', { x: 640, y: 500 });
+        tapAt(640, 500);
+        line = labels(activeView)[4];
+        want(line === '[B]   A   A', 'the mouse echo typed a letter: "' + line + '"');
+        // A finger lifted and put down again is a second letter, however soon.
+        fakeNow += 120;
+        page.fire('touchstart', { x: 640, y: 500 });
+        page.fire('touchend', { x: 640, y: 500 });
+        tapAt(640, 500);
+        line = labels(activeView)[4];
+        want(line === '[C]   A   A', 'the second touch typed "' + line + '"');
+        // The hold still keeps the letter and moves the caret on.
+        hold(typed, 70);
+        line = labels(activeView)[4];
+        want(line === 'C   [A]   A', 'after the hold the line reads "' + line + '"');
+        page.close();
+    } catch (error) {
+        page.close();
+        throw error;
+    }
+});
+
+check('a swipe is not a tap, and the tap it drags along with it is dropped', () => {
+    const page = openPage();
+    try {
+        const round = boot();
+        fakeNow += 1000;
+        tapAt(640, 300);
+        want(round.state.status === 'playing', 'the round did not start');
+        // A thumb from the middle of his face down towards the bottom: the press
+        // travelled, so the page calls the swipe itself as well as the framework.
+        page.fire('touchstart', { x: 640, y: 240 });
+        page.fire('touchmove', { x: 642, y: 300 });
+        page.fire('touchmove', { x: 644, y: 360 });
+        page.fire('touchend', { x: 646, y: 420 });
+        want(round.press.moved === true, 'the page did not see the press travel');
+        want(round.paused === true, 'a drag down the page did not pause the round');
+        // The browser reports a tap at the end of the flick as well as the flick.
+        fakeNow += 60;
+        want(tapAt(640, 500) === '', 'the tap under the swipe was taken as a tap');
+        want(round.paused === true, 'the tap under the swipe resumed the round');
+        want(round.closed === false, 'the tap under the swipe threw the round away');
+        // The same tap again, past the swipe's own guard: the press it belongs to
+        // still travelled, and that is what says it is not a tap.
+        fakeNow += 300;
+        want(tapAt(640, 500) === '', 'a tap 360 ms after the swipe was taken as a tap');
+        want(round.paused === true, 'the tap a moment after the swipe resumed the round');
+        // A still finger a moment later is a tap again, and picks the round up.
+        fakeNow += game.OVER_GAP;
+        page.fire('touchstart', { x: 640, y: 500 });
+        page.fire('touchend', { x: 640, y: 500 });
+        tapAt(640, 500);
+        want(round.paused === false, 'a still finger did not resume the round');
+        want(round.state.status === 'playing', 'the round is ' + round.state.status + ' after resuming');
+        page.close();
+    } catch (error) {
+        page.close();
+        throw error;
+    }
 });
 
 // ---- report --------------------------------------------------------------

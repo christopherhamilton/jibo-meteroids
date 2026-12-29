@@ -6,10 +6,11 @@
 //   node tools/playtest.js            40 games of each player
 //   node tools/playtest.js 200        more games, steadier medians
 //
-// Aiming is free (a touch fires at the nearest rock), so the only thing a person
-// brings is a tapping rhythm. Two of them play here: a casual thumb that taps about
-// twice a second and gets distracted, and an intent one that taps four times a
-// second. Neither is perfect, and both are why the numbers below are honest.
+// The barrel turns onto the nearest rock on its own but a touch fires along the
+// barrel, so a shot can miss - and these bots never wait for the gun. The only
+// thing a person brings here is a tapping rhythm: a casual thumb at about twice a
+// second that gets distracted, and an intent one at four. Neither is perfect, and
+// both are why the numbers below are honest, and why a real player beats them.
 
 const path = require('path');
 const game = require(path.join(__dirname, '..', 'meteroids', 'game.js'));

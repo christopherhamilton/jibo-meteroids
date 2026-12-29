@@ -6,8 +6,9 @@
 // numbers drive the face and the preview.
 //
 // Jibo is on the bottom of the screen and cannot be steered, so this is the
-// turret half of Meteroids: rocks come down at him, a touch fires at whichever
-// one is nearest, a hit splits it into two pieces that fly off on their own.
+// turret half of Meteroids: rocks come down at him, the barrel swings onto
+// whichever one is nearest, and a touch fires along the barrel where it is at
+// that instant. A hit splits the rock into two pieces that fly off on their own.
 
 var WIDTH = 1280;
 var HEIGHT = 720;
@@ -61,7 +62,7 @@ var MIX_CAP = 0.55;           // the widest it runs: 0.45x to 1.55x the wave
 
 // The end of a round, and how fast the gun swings.
 var OVER_GAP = 900;
-var TURN_RATE = 7;
+var TURN_RATE = 4.5;
 
 var COOLDOWN_MS = 100;
 var SHOT_SPEED = 1020;
@@ -292,18 +293,27 @@ function threat(g) {
     return best;
 }
 
+// What the barrel is turning towards: the nearest rock, or straight up when the
+// sky is empty. The turn itself is slow enough to watch, so this is aim, not a
+// promise - the shot leaves wherever the barrel has got to.
+function track(g) {
+    var target = threat(g);
+    g.ship.aim = target
+        ? Math.atan2(target.y - g.ship.y, target.x - g.ship.x)
+        : -Math.PI / 2;
+    return target;
+}
+
 // 'shot' when a shot went out, '' when the trigger was still cool.
 function fire(g, now) {
     if (g.status !== 'playing') return '';
     if (now - g.lastShotAt < COOLDOWN_MS) return '';
     if (g.shots.length >= SHOT_MAX) return '';
 
-    var target = threat(g);
-    g.ship.aim = target
-        ? Math.atan2(target.y - g.ship.y, target.x - g.ship.x)
-        : -Math.PI / 2;
-
-    var angle = g.ship.aim;
+    // Along the barrel, not at the rock. The barrel is still swinging when a
+    // touch lands early, and a shot that leaves off the line is a shot that
+    // misses - which is the whole of the aiming in this game now.
+    var angle = g.ship.angle;
     var reach = SHIP_R + 14;
     g.shots.push({
         id: g.nextId++,
@@ -359,6 +369,7 @@ function turn(g, secs) {
 function step(g, dt, now) {
     if (g.status !== 'playing') return;
     var secs = Math.max(0, Math.min(dt, 60)) / 1000;
+    track(g);
     turn(g, secs);
 
     var i;

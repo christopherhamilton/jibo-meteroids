@@ -39,6 +39,27 @@ var BLACK = 0x000000;
 // window of the last one is the same gesture.
 var SWIPE_GUARD = 600;
 
+// A touch reaches this skill more than once for the same finger: the plate answers
+// Pixi's `pointertap` and its older `tap`, and the framework's hit test fires the
+// plate's element as well. Firing a shot twice was invisible - the gun has a
+// cooldown - but a letter walked on for every delivery, so one touch typed three
+// letters and a name could not be entered. So every press the page sees is numbered
+// (watchPresses) and an action is only taken for a press that has not taken one.
+//
+// A time window would have been the easy way and the wrong one: to swallow three
+// deliveries it has to be long enough to swallow a fast tapper too.
+var PRESS_MEMORY = 400;     // how long a lifted press is still known about
+
+// Chrome echoes a touch as a mouse event a moment later, and Pixi reports that echo
+// as yet another tap. It is the same finger, so it is not counted as a press at all.
+var MOUSE_GAP = 600;
+
+// A press that travels is a drag, not a tap - and the tap every flick drags along
+// with it would otherwise undo the pause it just caused.
+var DRAG_PX = 30;
+var FLICK_PX = 70;
+var TAP_AFTER_SWIPE = 250;
+
 // Node 6 has no mkdir -p, and /opt/jibo/Knowledge may itself be missing.
 function mkdirp(dir) {
     var parts = String(dir).split('/').filter(Boolean);
@@ -47,6 +68,19 @@ function mkdirp(dir) {
         at += '/' + parts[i];
         try { fs.mkdirSync(at, 493); } catch (error) { /* already there */ }
     }
+}
+
+// Where a press landed, whether that comes as a touch or as a mouse.
+function where(event) {
+    var touch = null;
+    try {
+        var list = event.changedTouches || event.touches;
+        if (list && list.length) touch = list[0];
+    } catch (error) { touch = null; }
+    var x = touch && touch.clientX != null ? touch.clientX : event.clientX;
+    var y = touch && touch.clientY != null ? touch.clientY : event.clientY;
+    if (x == null || y == null) return null;
+    return { x: x, y: y };
 }
 
 function clip(value, max) {
@@ -77,6 +111,80 @@ class MeteroidsSkill extends BeSkill {
         this.swipedAt = 0;
         this.board = board.load(null);
         this.entry = null;
+        this.press = null;
+        this.pressId = 0;
+        this.tappedPress = 0;
+        this.touchedAt = 0;
+        this.watchPresses();
+    }
+
+    // The page's own reading of a finger: down, moved, up. It is what tells one
+    // finger from the three reports of it (see PRESS_MEMORY), and a downward flick
+    // is a second way to reach the pause if the framework's gesture never fires.
+    watchPresses() {
+        var self = this;
+        if (typeof window === 'undefined' || !window.addEventListener) return false;
+
+        var down = function (event) {
+            if (self.closed) return;
+            var mouse = event.type === 'mousedown';
+            if (mouse && self.rawNow() - self.touchedAt < MOUSE_GAP) return;
+            if (!mouse) self.touchedAt = self.rawNow();
+            var at = where(event);
+            if (!at) return;
+            self.pressId += 1;
+            self.press = { id: self.pressId, x: at.x, y: at.y, moved: false,
+                flick: false, at: self.rawNow() };
+        };
+
+        var along = function (event) {
+            var press = self.press;
+            if (!press || self.closed) return;
+            var at = where(event);
+            if (!at) return;
+            var dx = at.x - press.x;
+            var dy = at.y - press.y;
+            if (dx * dx + dy * dy > DRAG_PX * DRAG_PX) press.moved = true;
+            press.at = self.rawNow();
+        };
+
+        var up = function (event) {
+            var press = self.press;
+            if (!press) return;
+            if (event.type === 'touchend') self.touchedAt = self.rawNow();
+            var at = where(event);
+            if (at) {
+                var dx = at.x - press.x;
+                var dy = at.y - press.y;
+                if (dx * dx + dy * dy > DRAG_PX * DRAG_PX) press.moved = true;
+                if (dy > FLICK_PX && dy > Math.abs(dx) * 1.2) press.flick = true;
+            }
+            press.at = self.rawNow();
+            if (press.flick && !self.closed) self.swiped();
+        };
+
+        var lost = function () {
+            if (self.press) self.press.at = self.rawNow();
+        };
+
+        try {
+            window.addEventListener('touchstart', down, true);
+            window.addEventListener('touchmove', along, true);
+            window.addEventListener('touchend', up, true);
+            window.addEventListener('touchcancel', lost, true);
+            window.addEventListener('mousedown', down, true);
+            window.addEventListener('mousemove', along, true);
+            window.addEventListener('mouseup', up, true);
+        } catch (error) { return false; }
+        return true;
+    }
+
+    // True while the press under the finger travelled: what the framework reports
+    // at the end of a flick is not a tap.
+    dragged() {
+        var press = this.press;
+        if (!press || !press.moved) return false;
+        return this.rawNow() - press.at <= PRESS_MEMORY;
     }
 
     // ---- lifecycle ---------------------------------------------------------
@@ -473,6 +581,14 @@ class MeteroidsSkill extends BeSkill {
 
     tap() {
         if (this.closed || !this.view || !this.state) return '';
+        if (this.dragged()) return '';
+        if (this.rawNow() - this.swipedAt < TAP_AFTER_SWIPE) return '';
+        // One finger, one action: the press is the finger (see PRESS_MEMORY).
+        var press = this.press;
+        if (press && press.id) {
+            if (press.id === this.tappedPress && this.rawNow() - press.at <= PRESS_MEMORY) return '';
+            this.tappedPress = press.id;
+        }
         if (this.entry) return this.typed();
         this.sound.ready();
         if (this.paused) {

@@ -4,12 +4,14 @@ The Store does not take uploads. It lists **public GitHub repositories**, and ro
 download a **published release** from one. So there are four steps: put the files on
 GitHub, cut a release, ask the Store to list it, and wait for a person to merge it.
 
-**Where it stands (2026-12-28).** Steps 1 and 2 are done:
-`https://github.com/christopherhamilton/jibo-meteroids` is public, and release
-`v1.7.1` carries `jibo-meteroids-kit-1.7.1.zip` (verified: downloads at 39,941 bytes and passes
-`tools/check-zip.js`). Step 3 is [JRG5x1/store#13](https://github.com/JRG5x1/store/pull/13), open
-and waiting on a person. Later versions only need: bump the three version numbers in the project,
-`sh tools/build.sh`, commit, cut a new tag with the new ZIP attached. The listing PR is once.
+**Where it stands (2026-12-29).** Steps 1 and 2 are done for 1.7.3:
+`https://github.com/christopherhamilton/jibo-meteroids` is public, and release `v1.7.3`
+carries `jibo-meteroids-kit-1.7.3.zip`. Step 3 is
+[JRG5x1/store#13](https://github.com/JRG5x1/store/pull/13), open and waiting on a person.
+**1.7.3 is the current build**: 1.7.2 fixed the initials (one touch typed three letters) and
+1.7.3 made the barrel the thing that aims, so a shot fired early misses. A release only needs
+three version bumps committed (they are already made here), `sh tools/build.sh`, the push,
+and a new tag `v1.7.3` with the new ZIP attached. The listing PR is once.
 
 Everything the Store wants is already in this folder:
 
@@ -20,7 +22,7 @@ Everything the Store wants is already in this folder:
 | `banner.png` | project root | 1280 × 720 (16:9), 36 KB — the Store card picture |
 | `README.md` | project root | its first paragraph becomes the card's description |
 | the skill itself | `meteroids/` | one folder, one `package.json` |
-| the installer | `jibo-meteroids-kit-1.7.1.zip` | the release download |
+| the installer | `jibo-meteroids-kit-1.7.3.zip` | the release download |
 
 `tools/` and `preview/` are fine to publish too — the Store ignores them, and the other
 skill repos in the Store carry their own tooling the same way.
@@ -46,9 +48,9 @@ Robots install only published releases. Branch commits and drafts are ignored, a
 always uses the **latest stable** release.
 
 1. On the repo, open **Releases → Draft a new release**.
-2. Tag: `v1.7.1` — create it on the default branch.
-3. Title: `Meteroids 1.7.1`.
-4. Attach `jibo-meteroids-kit-1.7.1.zip` (there is only one ZIP, so its name does not matter —
+2. Tag: `v1.7.3` — create it on the default branch.
+3. Title: `Meteroids 1.7.3`.
+4. Attach `jibo-meteroids-kit-1.7.3.zip` (there is only one ZIP, so its name does not matter —
    with two or more, the one named `<repository>.zip` is the one used).
 5. **Publish release**.
 
@@ -104,6 +106,6 @@ event path. Say both in a PR to this Store — the robot run is the part a revie
 ## Shorthand
 
 Public repo with `manifest.json`, `icon.png`, `banner.png` and a README → release tagged
-`v1.7.1` with the kit ZIP attached → one-line PR to `JRG5x1/store` → wait for review. Later
+`v1.7.3` with the kit ZIP attached → one-line PR to `JRG5x1/store` → wait for review. Later
 versions: raise `version` in `manifest.json` (and `meteroids/package.json` and
 `screens.VERSION`), rebuild the ZIP, publish a new release.
