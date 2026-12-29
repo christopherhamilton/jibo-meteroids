@@ -50,6 +50,18 @@ var SWIPE_GUARD = 600;
 // deliveries it has to be long enough to swallow a fast tapper too.
 var PRESS_MEMORY = 400;     // how long a lifted press is still known about
 
+// The press numbering only works if the page itself sees the finger, and on the
+// robot it does not: the face is not a touchscreen the browser reports, so the
+// three deliveries of one touch arrive with no press to number them and one tap
+// still typed three letters. So the plate's own two copies are dropped outright
+// while a name is being typed (the framework's element is the delivery the robot
+// has proven), and anything else inside this window is the same finger too.
+// Long enough to swallow the mouse echo Chrome sends behind a touch (a frame or
+// two), short enough that a person typing quickly still gets a letter per tap.
+// It applies only to the letters: the gun keeps its own 100 ms cooldown, where a
+// swallowed repeat would be a lost shot.
+var TYPED_GAP = 200;
+
 // Chrome echoes a touch as a mouse event a moment later, and Pixi reports that echo
 // as yet another tap. It is the same finger, so it is not counted as a press at all.
 var MOUSE_GAP = 600;
@@ -124,6 +136,8 @@ class MeteroidsSkill extends BeSkill {
         this.swipedAt = 0;
         this.board = board.load(null);
         this.entry = null;
+        this.typedAt = 0;
+        this.leftAt = 0;
         this.press = null;
         this.pressId = 0;
         this.tappedPress = 0;
@@ -302,6 +316,8 @@ class MeteroidsSkill extends BeSkill {
         this.pausedTotal = 0;
         this.swipedAt = 0;
         this.entry = null;
+        this.typedAt = 0;
+        this.leftAt = 0;
         this.loadBoard();
         this.state = game.create({ best: this.best || 0 });
 
@@ -330,8 +346,15 @@ class MeteroidsSkill extends BeSkill {
             });
     }
 
+    // A touch on the box is three deliveries, and a second exit while the first is
+    // still closing is at best nothing; but a refused exit must not leave the face
+    // with a box that never works again, so this is a second of quiet rather than
+    // a latch.
     leave() {
         if (this.closed) return;
+        var at = this.rawNow();
+        if (at - this.leftAt < 1000) return;
+        this.leftAt = at;
         this.exit({ noElementsOfSurprise: true });
     }
 
@@ -415,10 +438,10 @@ class MeteroidsSkill extends BeSkill {
             plate.hitArea = new PIXI.Rectangle(i * each, 0, each, HEIGHT);
             view.stage.addChild(plate);
             this.plates.push(plate);
-            var tap = this.hit(i * each + each / 2);
-            plate.on('pointertap', tap);
-            plate.on('tap', tap);
-            this.zone(plate, tap);
+            var mine = this.hit(i * each + each / 2, 'pixi');
+            plate.on('pointertap', mine);
+            plate.on('tap', mine);
+            this.zone(plate, this.hit(i * each + each / 2, 'element'));
         }
 
         this.leavePlate = this.makeLeave();
@@ -426,8 +449,8 @@ class MeteroidsSkill extends BeSkill {
 
     // A plate's callback. The middle of its column is where a finger on it is
     // taken to be, which is all the accuracy the face has to offer.
-    hit(x) {
-        return () => this.tap(x);
+    hit(x, from) {
+        return () => this.tap(x, from);
     }
 
     // The robot's own hit test finds the display under the finger and fires the
@@ -449,7 +472,7 @@ class MeteroidsSkill extends BeSkill {
         var tap = () => this.leave();
         plate.on('pointertap', tap);
         plate.on('tap', tap);
-        this.zone(plate, tap);
+        this.zone(plate, tap);   // leave() refuses a second time by itself
         return plate;
     }
 
@@ -654,7 +677,10 @@ class MeteroidsSkill extends BeSkill {
 
     // ---- the touch ---------------------------------------------------------
 
-    tap(x) {
+    // `from` is which of the three deliveries this is: 'element' for the
+    // framework's own hit test (the one a real finger produces), 'pixi' for the
+    // plate's own pointertap/tap backstop. Only the element types.
+    tap(x, from) {
         if (this.closed || !this.view || !this.state) return '';
         if (this.dragged()) return '';
         if (this.rawNow() - this.swipedAt < TAP_AFTER_SWIPE) return '';
@@ -664,7 +690,13 @@ class MeteroidsSkill extends BeSkill {
             if (press.id === this.tappedPress && this.rawNow() - press.at <= PRESS_MEMORY) return '';
             this.tappedPress = press.id;
         }
-        if (this.entry) return this.typed();
+        if (this.entry) {
+            if (from === 'pixi') return '';
+            var at = this.rawNow();
+            if (at - this.typedAt < TYPED_GAP) return '';
+            this.typedAt = at;
+            return this.typed();
+        }
         this.sound.ready();
         if (this.paused) {
             this.resume();
@@ -727,6 +759,7 @@ class MeteroidsSkill extends BeSkill {
         if (event.newBest) line += ' That is a new best.';
         if (board.qualifies(this.board, event.score)) {
             this.entry = board.open(this.board, this.rawNow());
+            this.typedAt = 0;
             line += ' Top three. Tap in your initials.';
         }
         this.say(line);

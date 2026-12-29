@@ -16,6 +16,12 @@ var TOP = 3;
 // not a wait: the caret moves on after about a second of stillness.
 var LOCK_MS = 1100;
 
+// The face asks for a name out loud, and a person has to hear it, look up and
+// reach out, which takes longer than a hold. So the hold does not start until a
+// finger says it is there: a name is never saved before he has had his turn.
+// This is the give-up - twenty seconds of nothing is nobody home.
+var IDLE_MS = 20000;
+
 var LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 var UNKNOWN = '---';
 var START = 'AAA';
@@ -93,7 +99,13 @@ function place(board, initials, value) {
 // Typing starts from the last name entered, so a second round on the same day
 // is a name already in place rather than twenty-six taps back to it.
 function open(board, now) {
-    return { letters: letters((board && board.last) || START), at: 0, since: now, done: false };
+    return {
+        letters: letters((board && board.last) || START),
+        at: 0,
+        since: now,
+        done: false,
+        started: false
+    };
 }
 
 function word(entry) {
@@ -108,6 +120,7 @@ function tap(entry, now) {
     var at = LETTERS.indexOf(letter);
     entry.letters[entry.at] = LETTERS.charAt((at < 0 ? 0 : at + 1) % LETTERS.length);
     entry.since = now;
+    entry.started = true;
     return 'letter';
 }
 
@@ -115,6 +128,12 @@ function tap(entry, now) {
 // when the third letter went down and the round is ready to be saved.
 function settle(entry, now) {
     if (!entry || entry.done) return '';
+    if (entry.started === false) {
+        // Nothing has touched the face yet: the name is not the robot's to keep.
+        if (now - entry.since < IDLE_MS) return '';
+        entry.done = true;
+        return 'done';
+    }
     if (now - entry.since < LOCK_MS) return '';
     entry.at += 1;
     entry.since = now;
@@ -140,6 +159,7 @@ function marks(entry) {
 module.exports = {
     TOP: TOP,
     LOCK_MS: LOCK_MS,
+    IDLE_MS: IDLE_MS,
     START: START,
     UNKNOWN: UNKNOWN,
     clean: clean,

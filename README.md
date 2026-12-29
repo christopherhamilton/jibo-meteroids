@@ -1,7 +1,7 @@
 # Meteroids — 5x1 / BEacon installer
 
 The 1979 arcade cabinet, as much of it as a face and one finger can carry:
-`jibo-meteroids-kit-1.8.2.zip`. The file name carries the version, so an older download
+`jibo-meteroids-kit-1.8.3.zip`. The file name carries the version, so an older download
 sitting in your Downloads folder can never be mistaken for this one.
 
 **The name.** *Asteroids* is Atari's trademark for its 1979 game, so this build is
@@ -21,18 +21,34 @@ score is worth more the smaller the thing you hit — 20 for a big rock, 50 for 
 
 1. Build the ZIP (or use the one already here): `sh tools/build.sh`
 2. On the Jibo, open BEacon: `http://<jibo-ip>:8123` → **Store** → **Upload ZIP** →
-   `jibo-meteroids-kit-1.8.2.zip`. Upload the ZIP file itself. On the zo.pub page click the
-   `jibo-meteroids-kit-1.8.2.zip` row, or use the direct link; do **not** use the page's *download
+   `jibo-meteroids-kit-1.8.3.zip`. Upload the ZIP file itself. On the zo.pub page click the
+   `jibo-meteroids-kit-1.8.3.zip` row, or use the direct link; do **not** use the page's *download
    all* button. That button wraps every file in a second ZIP, and BEacon refuses it with
    "ZIP needs one root manifest.json, optionally inside one folder" — the same message an
    unrelated ZIP gets, because what arrived has no `manifest.json` in it at all.
    The download is one file, no page and no buttons:
-   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.8.2.zip`. If the file in
+   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.8.3.zip`. If the file in
    your Downloads folder will not install, open it and look at the top level: it must contain
    `manifest.json`, `icon.png` and a `meteroids` folder, and nothing else above them.
 3. Launch **Meteroids** from the menu, or say one of its phrases: "Hey Jibo, play
    meteroids", "meteroids", "meteoroids", "space rocks", "shoot the rocks", "rock
    blaster" or "meteor game".
+1.8.3 is the initials, again, and this time the cause is the robot rather than the browser's
+habits. The robot hands a skill one finger as **three** deliveries - the plate's `pointertap`, the
+plate's older `tap`, and the framework's own hit test - and 1.7.2 answered that by numbering the
+press the page sees and letting one press type one letter. That works in a browser and not on him:
+the face is not a touchscreen the page reports, so there is no press to number, and every delivery
+typed. Three letters a touch is not slow typing, it is no typing at all. Two things changed:
+
+- **Only the framework's delivery types.** The plate's own two copies are dropped while a name is
+  being typed (they are still the desktop backstop for the gun), and anything inside 200 ms of the
+  letter before it is the same finger. A person's next tap is never that fast; the gun is
+  untouched, because there a swallowed repeat would be a lost shot.
+- **The name cannot be kept before you have touched the face.** The hold that saves each letter ran
+  from the moment the screen appeared, so three letters of nothing meant the name saved itself as
+  yesterday's while you were still reaching out. It now waits for the first touch, and only a
+  twenty-second silence gives up.
+
 1.8.2 is only the name. It is **Meteroids** and nothing else — the menu, BEacon and the card
 all said "Jibo Meteroids", and Jibo is the thing it runs on, not part of what it is called. No
 game code changed. Because BEacon treats the name in `manifest.json` as the skill's identity, this
@@ -118,7 +134,7 @@ While a round is running the box is off, so a touch in that corner is a shot lik
 
 The ZIP has `manifest.json` and `icon.png` at the top plus one package folder one level
 down (`meteroids/`). BEacon's own check is the same one written down at docs.5x1.com/skills/anatomy;
-`node tools/check-zip.js ../jibo-meteroids-kit-1.8.2.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
+`node tools/check-zip.js ../jibo-meteroids-kit-1.8.3.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
 that is a different platform.
 
 ## How you play it
@@ -324,14 +340,16 @@ That is what 1.7.2 fixed. The robot's own next complaint was the gun: touching t
 the face fired off to the right, because the shot was placed on the line to the nearest rock
 whatever the barrel was doing. 1.7.3 makes the barrel the thing that aims, so what the
 player sees and what the shot does are the same thing, 1.8.0 puts the choice of rock in
-the finger instead of in the game, and 1.8.2 is the name only. **1.7.2, 1.7.3, 1.8.0, 1.8.1 and
-1.8.2 have not been on a robot**
+the finger instead of in the game, 1.8.2 is the name only, and 1.8.3 is the initials. **1.7.2,
+1.7.3, 1.8.0, 1.8.1, 1.8.2 and 1.8.3 have not been on a robot**
 — the first things to try are a touch on a rock you did not want (it should mark that rock and
 only that rock), a second touch before the swing finishes (it should go past), and the bottom
 line switching from `Tap a rock to take aim` to `Tap to fire`. Then the way out: the robot's
 report was that swiping down paused but would not go home, so the thing to try is a touch on
 `LEAVE` while paused, and a swipe down while paused as well, to see which of the two the
-robot now obeys. The harness, the ZIP check and the preview still gate every change before it
+robot now obeys. And the initials: play a round into the top three, wait, then touch the face - the
+letters must move one per touch, and the name must still be there however long you take to reach
+it. The harness, the ZIP check and the preview still gate every change before it
 reaches the robot, and the corner box is in all three of them: the checks assert that it says
 `LEAVE` on the three stopped screens, that touching it exits once without resuming the round,
 and that it is switched off and inert during play so that corner is still a shot.
@@ -351,7 +369,7 @@ the harness covers.
 
 The Store does not take uploads: it lists public GitHub repositories and installs their
 latest release. `PUBLISHING.md` is the four-step version of that — files at the repo root, a
-release tagged `v1.8.2` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
+release tagged `v1.8.3` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
 then a person reviews it. `banner.png` (1280 × 720) is the card picture the Store shows;
 `tools/build.sh` leaves it out of the ZIP, because the Store reads the README, the banner and
 the manifest from the release tag rather than from the download.

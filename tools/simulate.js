@@ -1531,8 +1531,18 @@ check('one finger is one letter, because a touch arrives three times', () => {
         tapAt(640, 500);
         line = labels(activeView)[4];
         want(line === '[B]   A   A', 'the mouse echo typed a letter: "' + line + '"');
-        // A finger lifted and put down again is a second letter, however soon.
+        // A fifth of a second later is still the same finger's echo: the robot
+        // hands the face three deliveries of one touch and no press to tell them
+        // apart, so the letters take one per TYPED_GAP and a person's next tap is
+        // never that fast.
         fakeNow += 120;
+        page.fire('touchstart', { x: 640, y: 500 });
+        page.fire('touchend', { x: 640, y: 500 });
+        tapAt(640, 500);
+        line = labels(activeView)[4];
+        want(line === '[B]   A   A', 'a tap inside the gap typed "' + line + '"');
+        // Past the gap, a finger lifted and put down again is a second letter.
+        fakeNow += 300;
         page.fire('touchstart', { x: 640, y: 500 });
         page.fire('touchend', { x: 640, y: 500 });
         tapAt(640, 500);
@@ -1547,6 +1557,80 @@ check('one finger is one letter, because a touch arrives three times', () => {
         page.close();
         throw error;
     }
+});
+
+check('a touch types one letter even when the page never sees the finger', () => {
+    // What the robot did on 1.8.1: the face is not a touchscreen the browser
+    // reports, so there is no press to number and the three deliveries of one
+    // touch all reached the letters. No page events at all here - just the
+    // framework's own hit test, fired three times, the way one finger arrives.
+    const blind = boot();
+    fakeNow += 1000;
+    blind.state.status = 'over';
+    blind.board = board.load(null);
+    blind.entry = board.open(blind.board, fakeNow);
+    blind.advance(0);
+    want(labels(activeView)[4] === '[A]   A   A', 'the letters did not start at A');
+
+    tapAt(640, 500);
+    tapAt(640, 500);
+    tapAt(640, 500);
+    let line = labels(activeView)[4];
+    want(line === '[B]   A   A', 'one blind touch typed "' + line + '"');
+    want(blind.entry && blind.entry.letters[0] === 'B',
+        'the entry holds "' + (blind.entry ? blind.entry.letters.join('') : 'nothing') + '"');
+
+    // A real second tap, at the speed a person types, is still a letter.
+    fakeNow += 400;
+    tapAt(640, 500);
+    tapAt(640, 500);
+    tapAt(640, 500);
+    line = labels(activeView)[4];
+    want(line === '[C]   A   A', 'the second blind touch typed "' + line + '"');
+
+    // The plate's own two copies are a desktop backstop, and a desktop is not a
+    // robot: while a name is being typed they are not letters either, or a browser
+    // report of one finger would still walk the letter on three times.
+    fakeNow += 400;
+    const plate = blind.plates[8];
+    plate.fire('pointertap');
+    plate.fire('tap');
+    line = labels(activeView)[4];
+    want(line === '[C]   A   A', 'the plate\'s own handlers typed "' + line + '"');
+});
+
+check('the plate still answers a desktop click on the title screen', () => {
+    // Dropping the plate's own handlers while a name is typed must not drop them
+    // everywhere: they are the only way a mouse can start a round.
+    const desk = boot();
+    fakeNow += 1000;
+    desk.plates[8].fire('pointertap');
+    want(desk.state.status === 'playing', 'a click on the title screen left it at ' + desk.state.status);
+});
+
+check('the name is not kept before a finger has touched the face', () => {
+    // The robot says "Tap in your initials" out loud, and reaching out takes
+    // longer than the hold. If the hold ran from the moment the screen appeared,
+    // the name would save itself as AAA (or yesterday's) before he arrived, and
+    // the screen he was reaching for would be gone - which reads exactly like a
+    // face that will not take a name.
+    const slow = boot();
+    fakeNow += 1000;
+    slow.state.status = 'over';
+    slow.board = board.load(null);
+    slow.entry = board.open(slow.board, fakeNow);
+    slow.advance(0);
+    const letters = slow.entry.letters.join('');
+    hold(slow, 200);           // three and a bit seconds of nothing
+    want(slow.entry !== null, 'the name was saved ' + (200 * 16) + ' ms after he was asked');
+    want(slow.entry && slow.entry.letters.join('') === letters, 'the letters moved on their own');
+    want(labels(activeView)[4].indexOf('[') === 0, 'the caret left the first letter with no touch');
+
+    // And a touch starts the clock: the hold then behaves as it always did.
+    tapAt(640, 500);
+    want(slow.entry && slow.entry.started === true, 'the touch did not start the entry');
+    hold(slow, 70);
+    want(labels(activeView)[4] === 'B   [A]   A', 'after the hold the line reads "' + labels(activeView)[4] + '"');
 });
 
 check('a swipe is not a tap, and the tap it drags along with it is dropped', () => {
