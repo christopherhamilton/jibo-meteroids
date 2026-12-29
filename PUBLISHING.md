@@ -62,7 +62,7 @@ always uses the **latest stable** release.
 
 Two rules the download is checked against:
 
-- The ZIP must be 32 MB or smaller — this one is about 48 KB.
+- The ZIP must be 32 MB or smaller — this one is 49,858 bytes (about 49 KB).
 - The `manifest.json` **inside the ZIP** must match the `manifest.json` in the repo **at that
   tag**. So if you edit `manifest.json` (a version bump, a new phrase), run
   `sh tools/build.sh` and attach the new ZIP to a new tag in the same sitting.
