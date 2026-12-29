@@ -71,7 +71,16 @@ var MIX_CAP = 0.55;           // the widest it runs: 0.45x to 1.55x the wave
 
 // The end of a round, and how fast the gun swings.
 var OVER_GAP = 900;
-var TURN_RATE = 4.5;
+
+// 12 rad/s, which is a quarter of a second to swing right across the face and
+// 0.16 s through a right angle. It was 4.5 until 1.9.0: at that rate a swing the
+// width of the face took 0.7 s, and on the robot the owner's verdict was that the
+// gun was "a little sluggish to turn round" - long enough that the touch you meant
+// to be an aim and the touch you meant to be a shot both landed on a barrel still
+// on its way. Do not make it instant: the miss is the game (a shot leaves along the
+// barrel, not at the rock), and `tools/simulate.js` fails if the swing drops under
+// 80 ms or climbs back over 320 ms.
+var TURN_RATE = 12;
 
 // The face cannot hand a skill a finger's coordinates, only which of several
 // touch plates it landed on, so the face is cut into columns and a column is the

@@ -15,6 +15,7 @@ var BeSkill = require('@be/be-framework').BeSkill;
 
 var board = require('./board');
 var game = require('./game');
+var who = require('./who');
 var field = require('./field');
 var screens = require('./screens');
 var sound = require('./sound');
@@ -85,6 +86,20 @@ var LEAVE_Y = 626;
 var LEAVE_W = 220;
 var LEAVE_H = 68;
 
+// The name picker: the robot already knows who lives here, so the answer to "who
+// just played" is a row of names rather than a keyboard. Four rows, the people
+// first and 'type my own' last, which is the only row that leads back to letters.
+var PICK_X = 320;
+var PICK_W = 640;
+var PICK_Y = 424;
+var PICK_H = 58;
+var PICK_ROWS = 4;
+
+// The loop is a service on the robot, and a service can be slow or gone. Past
+// this the face stops waiting and asks the old way, because a name to type beats
+// a screen that never says anything.
+var LOOKUP_MS = 1500;
+
 // Node 6 has no mkdir -p, and /opt/jibo/Knowledge may itself be missing.
 function mkdirp(dir) {
     var parts = String(dir).split('/').filter(Boolean);
@@ -93,6 +108,14 @@ function mkdirp(dir) {
         at += '/' + parts[i];
         try { fs.mkdirSync(at, 493); } catch (error) { /* already there */ }
     }
+}
+
+// The robot's own knowledge base, where the loop lives. It is a property of the
+// runtime, not of the skill, so it can be absent - on a stripped install, or
+// while the service behind it is still coming up. The caller decides what an
+// absent one means; this only refuses to throw.
+function knowledge() {
+    try { return jibo.kb || null; } catch (error) { return null; }
 }
 
 // Where a press landed, whether that comes as a touch or as a mouse.
@@ -136,6 +159,7 @@ class MeteroidsSkill extends BeSkill {
         this.swipedAt = 0;
         this.board = board.load(null);
         this.entry = null;
+        this.pick = null;
         this.typedAt = 0;
         this.leftAt = 0;
         this.press = null;
@@ -395,6 +419,13 @@ class MeteroidsSkill extends BeSkill {
         list.push(rowof('b2', 500));
         list.push(rowof('b3', 552));
         list.push(label('initials', 474, 62, INK, { bold: true }));
+        // The picker's rows: a name and its initials, and the last one is the way
+        // back to letters. Empty unless the picker is up, because the board owns
+        // this part of the face the rest of the time.
+        for (var row = 0; row < PICK_ROWS; row++) {
+            list.push(label('n' + (row + 1), PICK_Y + row * PICK_H + PICK_H / 2, 30, INK,
+                { font: LIGHT, width: PICK_W }));
+        }
         list.push(label('hint', 676, 21, MUTED, { font: LIGHT }));
         // The way out: one word inside the box decorate() makes. Empty unless the
         // game is stopped, which is what screens.hud decides.
@@ -444,7 +475,64 @@ class MeteroidsSkill extends BeSkill {
             this.zone(plate, this.hit(i * each + each / 2, 'element'));
         }
 
+        this.pickPlates = [];
+        for (var row = 0; row < PICK_ROWS; row++) {
+            this.pickPlates.push(this.makePick(row));
+        }
+
         this.leavePlate = this.makeLeave();
+    }
+
+    // One row of the name picker. A plate per row rather than one plate and a
+    // height, for the same reason the face is cut into columns: the framework
+    // hands the callback no coordinates, so the thing a finger lands on has to be
+    // the answer.
+    makePick(row) {
+        var PIXI = global.PIXI;
+        if (!PIXI || !this.view || !this.view.stage) return null;
+        var plate = new PIXI.Graphics();
+        plate.hitArea = new PIXI.Rectangle(PICK_X, PICK_Y + row * PICK_H, PICK_W, PICK_H);
+        plate.interactive = false;
+        plate.buttonMode = false;
+        this.view.stage.addChild(plate);
+        var own = () => this.pickTapped(row, 'pixi');
+        plate.on('pointertap', own);
+        plate.on('tap', own);
+        this.zone(plate, () => this.pickTapped(row, 'element'));
+        return plate;
+    }
+
+    // A row's answer, read the same way the gun reads a finger: a drag is not a
+    // tap, a tap that trails a downward flick belongs to the flick, and the
+    // plate's own two deliveries are not a second finger.
+    pickTapped(index, from) {
+        if (this.closed || !this.pick) return '';
+        if (this.dragged()) return '';
+        if (this.rawNow() - this.swipedAt < TAP_AFTER_SWIPE) return '';
+        if (from === 'pixi') return '';
+        return this.choose(index);
+    }
+
+    // The boxes under the rows, drawn once per change of state the way the LEAVE
+    // box is, and off entirely while the game runs so they are not targets the
+    // gun cannot see.
+    showPick(on) {
+        if (!this.pickPlates || !this.pickPlates.length) return false;
+        if (on === this.pickOn) return false;
+        this.pickOn = on;
+        for (var i = 0; i < this.pickPlates.length; i++) {
+            var plate = this.pickPlates[i];
+            if (!plate) continue;
+            plate.interactive = on;
+            plate.buttonMode = on;
+            plate.clear();
+            if (!on) continue;
+            plate.lineStyle(2, 0xFFFFFF, 0.7);
+            plate.beginFill(0xFFFFFF, 0.05);
+            plate.drawRect(PICK_X, PICK_Y + i * PICK_H, PICK_W, PICK_H);
+            plate.endFill();
+        }
+        return true;
     }
 
     // A plate's callback. The middle of its column is where a finger on it is
@@ -523,8 +611,12 @@ class MeteroidsSkill extends BeSkill {
         this.setText('b2', vm.b2 || '');
         this.setText('b3', vm.b3 || '');
         this.setText('initials', vm.initials || '');
+        for (var row = 0; row < PICK_ROWS; row++) {
+            this.setText('n' + (row + 1), vm['n' + (row + 1)] || '');
+        }
         this.setText('hint', vm.hint || '');
         this.setText('leave', vm.leave || '');
+        this.showPick(!!vm.pick);
         this.showLeave(!!vm.leave);
     }
 
@@ -616,10 +708,14 @@ class MeteroidsSkill extends BeSkill {
             field.sync(this.field, this.state, now);
             this.field.layer.alpha = this.paused ? field.PAUSE_DIM : 1;
         }
+        // The question is a screen like any other, so it is drawn from the same
+        // place: a picker drawn only where it is asked for would be painted over
+        // by the end of this very step, which is one frame of nothing.
         this.showScreen(screens.hud(this.state, {
             paused: this.paused,
             scores: this.board.scores,
-            entry: this.entry
+            entry: this.entry,
+            pick: this.pick
         }));
     }
 
@@ -627,6 +723,9 @@ class MeteroidsSkill extends BeSkill {
 
     // A letter is kept by leaving it alone, so the typing has to be watched even
     // when nothing is touched: this is the clock the board does not have.
+    // The picker settles nothing by itself: a name is chosen, not spelled, and a
+    // row that filed itself after a pause would be the same fault as a name that
+    // typed itself. No finger, no row.
     settle() {
         if (!this.entry) return '';
         var what = board.settle(this.entry, this.rawNow());
@@ -646,6 +745,63 @@ class MeteroidsSkill extends BeSkill {
         this.board = board.place(this.board, name, score);
         this.saveBoard();
         this.advance(0);
+        return name;
+    }
+
+    // The old way: three letters and a finger. Opened when the robot has nobody
+    // to name, when the list is slow, or when the player taps TYPE MY OWN.
+    openEntry() {
+        if (this.closed || !this.state) return null;
+        this.pick = null;
+        this.entry = board.open(this.board, this.rawNow());
+        this.typedAt = 0;
+        this.advance(0);
+        this.say('Tap in your initials.');
+        return this.entry;
+    }
+
+    // More than one person in the loop: the face asks which of them just played.
+    // The rows are the loop in order, the owner first, and the last row is the way
+    // back to letters. Nothing is filed until a finger lands on a row.
+    pickName(people) {
+        if (this.closed || !this.state) return null;
+        this.entry = null;
+        this.pick = { names: people || [], at: this.rawNow() };
+        this.advance(0);
+        this.say('Who is this?');
+        return this.pick;
+    }
+
+    // The row a finger landed on, by number. The last row is not a person: it is
+    // "type my own", and it hands the face back to the letters.
+    choose(index) {
+        var pick = this.pick;
+        if (!pick || this.closed) return '';
+        var names = pick.names || [];
+        if (index >= names.length) {
+            this.pick = null;
+            this.openEntry();
+            return 'type';
+        }
+        var person = names[index];
+        if (!person || !person.initials) return '';
+        return this.fileName(person.initials, person);
+    }
+
+    // A name is known, so the row is written without asking anything else. This
+    // is the whole point of 1.9.0: the board carries a real name and the player
+    // never touches the face to give it one.
+    fileName(initials, person) {
+        var name = board.clean(initials);
+        var score = this.state ? this.state.score : 0;
+        this.entry = null;
+        this.pick = null;
+        if (!name || !score) return '';
+        this.board = board.place(this.board, name, score);
+        this.saveBoard();
+        this.advance(0);
+        var said = person && person.name ? person.name : name.split('').join(' ');
+        this.say(said + '.');
         return name;
     }
 
@@ -690,6 +846,7 @@ class MeteroidsSkill extends BeSkill {
             if (press.id === this.tappedPress && this.rawNow() - press.at <= PRESS_MEMORY) return '';
             this.tappedPress = press.id;
         }
+        if (this.pick) return '';
         if (this.entry) {
             if (from === 'pixi') return '';
             var at = this.rawNow();
@@ -720,6 +877,7 @@ class MeteroidsSkill extends BeSkill {
         this.swipedAt = at;
         // Nothing is running while a name is typed, so a flick there is a "that
         // is me" and not a way out: the round is kept and the board shows.
+        if (this.pick) return this.choose(0);
         if (this.entry) {
             var kept = this.keepEntry();
             if (kept) this.say('Saved. ' + kept.split('').join(' ') + '.');
@@ -751,18 +909,47 @@ class MeteroidsSkill extends BeSkill {
         return true;
     }
 
-    // The round is over. If it made the board he asks for the initials, because
-    // a score with a name on it is the thing on the wall; otherwise it is just a
-    // score and the board is left alone.
+    // The round is over. If it made the board it needs a name, because a score
+    // with a name on it is the thing on the wall; otherwise it is just a score
+    // and the board is left alone.
+    //
+    // The name comes from the robot first. He already keeps a list of the people
+    // in his loop, so the initials on this board are the letters of a real name
+    // rather than three letters jabbed at a face that is not a keyboard. Typing
+    // only happens when the list is empty or the player says so.
     finish(event) {
         var line = 'Game over. ' + event.score + (event.score === 1 ? ' point.' : ' points.');
         if (event.newBest) line += ' That is a new best.';
+        // Said before the question, because the two go to the same speaker and the
+        // score is the news: the name is asked for after it, never in front of it.
         if (board.qualifies(this.board, event.score)) {
-            this.entry = board.open(this.board, this.rawNow());
-            this.typedAt = 0;
-            line += ' Top three. Tap in your initials.';
+            line += ' Top three.';
+            this.say(line);
+            this.askWho();
+            return;
         }
         this.say(line);
+    }
+
+    // Who is it? The loop is a service on the robot, so this waits with a clock:
+    // a service that never answers must not leave the game-over screen mute, and
+    // a name to type is better than a screen that never asks.
+    askWho() {
+        var self = this;
+        var answered = false;
+        var timer = setTimeout(function () {
+            if (answered) return;
+            answered = true;
+            self.openEntry();
+        }, LOOKUP_MS);
+        who.read(knowledge(), function (error, people) {
+            if (answered) return;
+            answered = true;
+            try { clearTimeout(timer); } catch (error2) { /* nothing to clear */ }
+            if (error || !people || !people.length) return self.openEntry();
+            if (people.length === 1) return self.fileName(people[0].initials, people[0]);
+            return self.pickName(people);
+        });
     }
 
     say(text) {
@@ -800,10 +987,14 @@ class MeteroidsSkill extends BeSkill {
             this.advance(0);
             return;
         }
+        // The question is a screen like any other, so it is drawn from the same
+        // place: a picker drawn only where it is asked for would be painted over
+        // by the end of this very step, which is one frame of nothing.
         this.showScreen(screens.hud(this.state, {
             paused: this.paused,
             scores: this.board.scores,
-            entry: this.entry
+            entry: this.entry,
+            pick: this.pick
         }));
     }
 }

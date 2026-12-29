@@ -39,7 +39,9 @@ function aimOf(g) {
 
 function capture(g, shards, name, opts) {
     const o = opts || {};
-    const hud = screens.hud(g, { paused: !!o.paused, scores: o.scores, entry: o.entry });
+    const hud = screens.hud(g, {
+        paused: !!o.paused, scores: o.scores, entry: o.entry, pick: o.pick
+    });
     frames.push({
         name: name,
         score: hud.score,
@@ -49,6 +51,8 @@ function capture(g, shards, name, opts) {
         initials: hud.initials,
         leave: hud.leave,
         rows: [hud.b1, hud.b2, hud.b3],
+        names: [hud.n1, hud.n2, hud.n3, hud.n4],
+        pick: !!hud.pick,
         status: g.status,
         paused: !!o.paused,
         ship: { x: g.ship.x, y: g.ship.y, angle: g.ship.angle },
@@ -116,6 +120,15 @@ g.rocks = [{ id: 78, size: 1, r: game.SIZES[1].r, x: game.SHIP_X, y: game.SHIP_Y
 for (let i = 0; i < 6; i++) shards = run(g, 16, shards);
 const kept = { scores: [{ initials: 'BOB', score: 3110 }], last: 'JCH' };
 capture(g, shards, 'initials', { scores: kept.scores, entry: board.open(kept, now) });
+
+// 5b. The question the loop answers: up to three people, owner first, and the
+// way back to the letters as the last row. Nothing on the board yet.
+capture(g, shards, 'who played', {
+    pick: { names: [
+        { initials: 'CH', name: 'CHRISTOPHER HAMILTON' },
+        { initials: 'DR', name: 'DANA REYES' }
+    ] }
+});
 
 // 6. The board it went on, with the name against it.
 capture(g, shards, 'game over', {

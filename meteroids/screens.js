@@ -9,7 +9,7 @@
 
 var board = require('./board');
 
-var VERSION = '1.8.3';
+var VERSION = '1.9.0';
 
 function pad(value) {
     var text = String(Math.max(0, Math.floor(value || 0)));
@@ -18,9 +18,13 @@ function pad(value) {
 }
 
 // 'ACE  05470' - the initials first, because the score is the thing you read
-// second and the name is the thing you look for.
+// second and the name is the thing you look for. A name from the robot's loop can
+// be two letters (CH), so the column is padded rather than the scores moved: the
+// numbers still line up under each other.
 function row(value) {
-    return value.initials + '   ' + pad(value.score);
+    var name = String(value.initials || '');
+    while (name.length < board.TOP) name += ' ';
+    return name + '   ' + pad(value.score);
 }
 
 function rows(vm, list) {
@@ -48,8 +52,34 @@ function hud(g, opts) {
         b1: '',
         b2: '',
         b3: '',
+        // The name picker: one row per person the robot knows, and the last row is
+        // the way back to letters. `pick` is the flag that tells the view to make
+        // those rows targets; the four lines are empty the rest of the time.
+        n1: '',
+        n2: '',
+        n3: '',
+        n4: '',
+        pick: false,
         version: VERSION
     };
+
+    if (o.pick) {
+        var names = o.pick.names || [];
+        vm.title = 'NEW HIGH SCORE';
+        vm.sub = 'SCORE ' + pad(g.score);
+        // The rows are filled from the top with no holes: a blank row between the
+        // last name and the way back to letters reads as a missing person.
+        var at = 1;
+        for (var i = 0; i < 3 && i < names.length; i++) {
+            vm['n' + at] = names[i].initials + '     ' + names[i].name;
+            at += 1;
+        }
+        vm['n' + at] = 'TYPE MY OWN';
+        vm.hint = 'Tap the name that played';
+        vm.leave = 'LEAVE';
+        vm.pick = names.length > 0;
+        return vm;
+    }
 
     if (o.entry) {
         vm.title = 'NEW HIGH SCORE';

@@ -1,7 +1,7 @@
 # Meteroids — 5x1 / BEacon installer
 
 The 1979 arcade cabinet, as much of it as a face and one finger can carry:
-`jibo-meteroids-kit-1.8.3.zip`. The file name carries the version, so an older download
+`jibo-meteroids-kit-1.9.0.zip`. The file name carries the version, so an older download
 sitting in your Downloads folder can never be mistaken for this one.
 
 **The name.** *Asteroids* is Atari's trademark for its 1979 game, so this build is
@@ -21,18 +21,51 @@ score is worth more the smaller the thing you hit — 20 for a big rock, 50 for 
 
 1. Build the ZIP (or use the one already here): `sh tools/build.sh`
 2. On the Jibo, open BEacon: `http://<jibo-ip>:8123` → **Store** → **Upload ZIP** →
-   `jibo-meteroids-kit-1.8.3.zip`. Upload the ZIP file itself. On the zo.pub page click the
-   `jibo-meteroids-kit-1.8.3.zip` row, or use the direct link; do **not** use the page's *download
+   `jibo-meteroids-kit-1.9.0.zip`. Upload the ZIP file itself. On the zo.pub page click the
+   `jibo-meteroids-kit-1.9.0.zip` row, or use the direct link; do **not** use the page's *download
    all* button. That button wraps every file in a second ZIP, and BEacon refuses it with
    "ZIP needs one root manifest.json, optionally inside one folder" — the same message an
    unrelated ZIP gets, because what arrived has no `manifest.json` in it at all.
    The download is one file, no page and no buttons:
-   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.8.3.zip`. If the file in
+   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.9.0.zip`. If the file in
    your Downloads folder will not install, open it and look at the top level: it must contain
    `manifest.json`, `icon.png` and a `meteroids` folder, and nothing else above them.
 3. Launch **Meteroids** from the menu, or say one of its phrases: "Hey Jibo, play
    meteroids", "meteroids", "meteoroids", "space rocks", "shoot the rocks", "rock
    blaster" or "meteor game".
+
+## 1.9.0 — the name is already on the robot
+
+Typing was the wrong idea. The robot keeps a list of the people in his loop, with their first
+and last names, and the initials on the board are the first letter of each — **Christopher
+Hamilton** is `CH`. So 1.9.0 reads that list instead of asking the face to be a keyboard:
+
+- **One person in the loop** — the round files itself. Play a round into the top three and the
+  board says `CH   00xxx` with no touch at all, and he says whose round it was.
+- **More than one** — the face asks which of them just played: up to three names, the owner
+  first, each with its initials beside it, and `TYPE MY OWN` as the last row. Nothing is
+  written until a finger lands on a row. It waits as long as it has to; a name that appears
+  without a finger is the same fault 1.8.3 was answering.
+- **Nobody, or the list will not answer** — the old letters come back by themselves: after a
+  second and a half of silence from the list, or straight away if the loop is empty or the
+  robot has never been set up. `TYPE MY OWN` goes there on purpose.
+
+The rows are only targets while the question is up, so during a round that part of the face is
+still the gun. Two letters on a board are padded to the old three-column shape, so the scores
+still line up under each other.
+
+The gun turns faster in the same build: `TURN_RATE` is 12 rad/s where it was 4.5, so a swing right
+across the face takes a quarter of a second instead of seven tenths. 4.5 was slow enough that the
+touch meant to aim and the touch meant to fire both landed on a barrel still on its way. The miss
+is still the game — a shot leaves along the barrel, not at the rock — and the harness fails if the
+swing drops under 80 ms (a snap turn) or climbs back past 320 ms.
+
+His own suggestion — *say* the initials instead of typing them — is not in this build, and the
+reason is the robot rather than the idea: a skill on 5x1 listens through a wake word and then a
+cloud speech service, and that service is gone. The stock image may still have a local
+recogniser on port 8088; until that is tried on the robot itself, a spoken name would be a
+screen that waits for a microphone nobody has proven works.
+
 1.8.3 is the initials, again, and this time the cause is the robot rather than the browser's
 habits. The robot hands a skill one finger as **three** deliveries - the plate's `pointertap`, the
 plate's older `tap`, and the framework's own hit test - and 1.7.2 answered that by numbering the
@@ -134,7 +167,7 @@ While a round is running the box is off, so a touch in that corner is a shot lik
 
 The ZIP has `manifest.json` and `icon.png` at the top plus one package folder one level
 down (`meteroids/`). BEacon's own check is the same one written down at docs.5x1.com/skills/anatomy;
-`node tools/check-zip.js ../jibo-meteroids-kit-1.8.3.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
+`node tools/check-zip.js ../jibo-meteroids-kit-1.9.0.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
 that is a different platform.
 
 ## How you play it
@@ -253,7 +286,7 @@ Everything that decides how the game feels is a number at the top of
 | `MIX_MIN` / `MIX_STEP` / `MIX_CAP` | 0.05 / 0.09 / 0.55 | How far either side of the wave's speed one rock can fall: the spread in wave one, how much wider it gets each wave, and the widest it ever runs |
 | `WAVE_GAP` | 260 | The breath before the next batch, ms — there is no rest, and no ramp on it |
 | `INVULN_MS` / `INVULN_MIN` / `INVULN_STEP` | 1800 / 700 / 90 | Blinking safety after a hit, its floor, and how much each wave eats off it |
-| `TURN_RATE` | 4.5 | How fast the barrel swings onto the rock you picked, radians a second — the number that decides how much a shot can miss |
+| `TURN_RATE` | 12 | How fast the barrel swings onto the rock you picked, radians a second — the number that decides how much a shot can miss. 4.5 until 1.9.0, which took 0.7 s to cross the face and read as a sluggish gun on the robot |
 | `COLUMNS` / `TAP_REACH` | 16 / 110 | How many columns of the face the touch plates cut him into, and how far a touch may drift from the marked rock and still count as the trigger, px |
 | `AIM_TOL` / `TAP_SKY_Y` | 0.035 / 240 | How little a touch has to turn the gun before it counts as fire rather than a new choice, radians; and the height over the ship that a touch on empty sky is taken to mean, px |
 | `COOLDOWN_MS` | 100 | Fastest possible tap rate, ms |
@@ -340,16 +373,19 @@ That is what 1.7.2 fixed. The robot's own next complaint was the gun: touching t
 the face fired off to the right, because the shot was placed on the line to the nearest rock
 whatever the barrel was doing. 1.7.3 makes the barrel the thing that aims, so what the
 player sees and what the shot does are the same thing, 1.8.0 puts the choice of rock in
-the finger instead of in the game, 1.8.2 is the name only, and 1.8.3 is the initials. **1.7.2,
-1.7.3, 1.8.0, 1.8.1, 1.8.2 and 1.8.3 have not been on a robot**
+the finger instead of in the game, 1.8.2 is the name only, 1.8.3 is the initials, and 1.9.0
+takes the initials off the robot's own list of people instead of off the face. **1.7.2,
+1.7.3, 1.8.0, 1.8.1, 1.8.2, 1.8.3 and 1.9.0 have not been on a robot**
 — the first things to try are a touch on a rock you did not want (it should mark that rock and
 only that rock), a second touch before the swing finishes (it should go past), and the bottom
 line switching from `Tap a rock to take aim` to `Tap to fire`. Then the way out: the robot's
 report was that swiping down paused but would not go home, so the thing to try is a touch on
 `LEAVE` while paused, and a swipe down while paused as well, to see which of the two the
-robot now obeys. And the initials: play a round into the top three, wait, then touch the face - the
-letters must move one per touch, and the name must still be there however long you take to reach
-it. The harness, the ZIP check and the preview still gate every change before it
+robot now obeys. And the initials: play a round into the top three and see what the face does. If
+the loop has one person in it the board should already say two letters and he should say the name;
+with more than one the face should offer the names and wait. A round that files itself with nobody
+having touched the face is the bug, and so is a list that never answers without the old letters
+coming back. The harness, the ZIP check and the preview still gate every change before it
 reaches the robot, and the corner box is in all three of them: the checks assert that it says
 `LEAVE` on the three stopped screens, that touching it exits once without resuming the round,
 and that it is switched off and inert during play so that corner is still a shot.
@@ -369,7 +405,7 @@ the harness covers.
 
 The Store does not take uploads: it lists public GitHub repositories and installs their
 latest release. `PUBLISHING.md` is the four-step version of that — files at the repo root, a
-release tagged `v1.8.3` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
+release tagged `v1.9.0` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
 then a person reviews it. `banner.png` (1280 × 720) is the card picture the Store shows;
 `tools/build.sh` leaves it out of the ZIP, because the Store reads the README, the banner and
 the manifest from the release tag rather than from the download.

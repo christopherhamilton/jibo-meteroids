@@ -62,6 +62,11 @@ SHIP = [(26, 0), (-16, 15), (-8, 0), (-16, -15)]
 # index.js LEAVE_X / LEAVE_Y / LEAVE_W / LEAVE_H, in the same units.
 LEAVE = (1000, 626, 220, 68)
 
+# The name picker's rows, the same numbers index.js builds them from: one plate a
+# row, because the callback carries no coordinates - the plate a finger lands on
+# is the choice.
+PICK = (320, 424, 640, 58)
+
 
 def closed(points):
     return points + [points[0]]
@@ -125,6 +130,19 @@ def draw_frame(data, frame):
         d.rectangle([left * SS, top * SS, (left + wide) * SS, (top + high) * SS],
                     outline=WHITE, width=2 * SS)
         text_centered(d, left + wide / 2, top + high / 2, frame["leave"], 22)
+
+    # The question the loop answers: the initials and the name a row at a time, in
+    # the boxes showPick() draws, with TYPE MY OWN always the last row.
+    names = [value for value in (frame.get("names") or []) if value]
+    if frame.get("pick") or names:
+        left, top, wide, high = PICK
+        for at, value in enumerate((frame.get("names") or [])[:4]):
+            if not value:
+                continue
+            y = top + at * high
+            d.rectangle([left * SS, y * SS, (left + wide) * SS, (y + high) * SS],
+                        outline=WHITE, width=2 * SS)
+            text_centered(d, left + wide / 2, y + high / 2, value, 30)
 
     for i in range(min(frame["lives"], 5)):
         d.line(closed(rotated(SHIP, -math.pi / 2, 74 + i * 34, 100, 0.55)),

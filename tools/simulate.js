@@ -354,6 +354,34 @@ check('a touch picks the rock under the finger, not the nearest one', () => {
     want(g.rocks.some((r) => r.id === 31), 'the rock nobody chose was shot');
 });
 
+check('the gun comes round fast enough to feel like a gun, and not so fast it cannot miss', () => {
+    const g = clean(7);
+    // The worst swing the game can ask for: one rock at each edge of the face, at
+    // the same height, so the barrel has to cross most of a half turn.
+    const left = rock(3, 60, 300);
+    left.id = 51;
+    const right = rock(3, game.WIDTH - 60, 300);
+    right.id = 52;
+    g.rocks = [left, right];
+    let now = 6000;
+    now = train(g, now, 2);
+    want(tapNear(g, now, left) === 'aim', 'the touch across the face fired instead of aiming');
+    const aim = g.ship.aim;
+    let frames = 0;
+    while (Math.abs(g.ship.angle - aim) > game.AIM_TOL && frames < 240) {
+        game.step(g, 16, (now += 16));
+        frames += 1;
+    }
+    const ms = frames * 16;
+    want(frames < 240, 'the barrel never came round: it is at ' + g.ship.angle.toFixed(3) +
+        ', the rock is at ' + aim.toFixed(3));
+    // Sluggish was 700 ms across the face (4.5 rad/s, before 1.9.0). A third of a
+    // second is the outside of what a thumb reads as the gun turning; under 80 ms
+    // is a snap turn, and the miss this game is built on would be gone.
+    want(ms <= 320, 'the barrel took ' + ms + ' ms to come round, which reads as sluggish');
+    want(ms >= 80, 'the barrel snapped round in ' + ms + ' ms, so the guess-and-miss is gone');
+});
+
 check('the gun follows the rock you chose, and holds the line when it breaks', () => {
     const g = clean(7);
     const one = rock(3, game.SHIP_X + 240, 260);
@@ -668,8 +696,49 @@ class FakeView {
 
 let activeView = null;
 
+// The robot's knowledge base. The loop is the list of people in the house, and
+// it is the service 1.9.0 reads a name out of; a robot that has never been set
+// up, or whose loop is still coming up, has no `kb` at all, so it starts empty
+// here and a step that wants people sets them.
+let loopPeople = [];
+let loopOwner = null;
+let loopDelay = 0;      // > 0 answers late, like the service does; 0 answers at once
+
+function loopNode(first, last, id, more) {
+    const data = { firstName: first, lastName: last };
+    if (more && more.nickname) data.nickName = more.nickname;
+    const node = {
+        id: id,
+        isJibo: !!(more && more.jibo),
+        data: data,
+        getWrittenName() { return data.nickName || data.firstName || 'Jibo'; }
+    };
+    return node;
+}
+
+function loopKb(people, owner) {
+    const answer = (callback, value) => {
+        if (loopDelay > 0) return setTimeout(() => callback(null, value), loopDelay);
+        callback(null, value);
+        return null;
+    };
+    return {
+        loop: {
+            loadRoot(callback) {
+                return answer(callback, {
+                    getEdges(kind) { return kind === 'owner' && owner ? [owner] : []; }
+                });
+            },
+            loadLoop(callback) {
+                return answer(callback, people);
+            }
+        }
+    };
+}
+
 const jibo = {
     settings: {},
+    kb: null,
     face: {
         views: {
             createView(kind, config) {
@@ -744,9 +813,11 @@ function boot() {
 }
 
 // The first eight are the ones every screen has had since 1.7.0, in order; the
-// ninth is the word in the corner box, appended so no existing index moved.
+// ninth is the word in the corner box and the last four are the name picker's
+// rows, appended so no existing index moved.
 function labels(view) {
-    return ['score', 'title', 'sub', 'hint', 'initials', 'b1', 'b2', 'b3', 'leave']
+    return ['score', 'title', 'sub', 'hint', 'initials', 'b1', 'b2', 'b3', 'leave',
+        'n1', 'n2', 'n3', 'n4']
         .map((id) => String((view.getComponentById(id) || {}).text || ''));
 }
 
@@ -821,14 +892,17 @@ check('the black sky is at the bottom and the words are over it', () => {
     want(firstLabel > 0, 'nothing was drawn under the words');
     const layerAt = kids.findIndex((kid) => kid instanceof FakeContainer);
     want(layerAt === 1, 'the game layer sits at ' + layerAt + ', not 1');
-    // Two kinds of plate: the strip (one column each, as tall as the face) and the
-    // LEAVE box in the corner, which is the only one that draws anything.
+    // Three kinds of plate: the strip (one column each, as tall as the face), the
+    // LEAVE box in the corner, and the four rows of the name picker. Only the strip
+    // and the boxes beside it are targets; the picker rows are off until they are
+    // up, and this is the title screen.
     const all = kids.filter((kid) => kid && kid.hitArea);
     const plates = all.filter((plate) => plate.hitArea.height === game.HEIGHT);
     const exits = all.filter((plate) => plate.hitArea.height !== game.HEIGHT);
     want(plates.length === game.COLUMNS, 'the face has ' + plates.length + ' touch columns, not ' + game.COLUMNS);
-    want(exits.length === 1, 'the face has ' + exits.length + ' boxes beside the strip, not one');
-    const out = exits[0];
+    want(exits.length === 5, 'the face has ' + exits.length + ' boxes beside the strip, not five (the LEAVE box and four names)');
+    const out = exits.filter((plate) => plate.hitArea.width === 220)[0];
+    want(!!out, 'none of the boxes beside the strip is the LEAVE box');
     want(kids.indexOf(out) > kids.indexOf(plates[plates.length - 1]),
         'the way out is under the strip, so a finger in that corner would reach the gun instead');
     const box = out.hitArea;
@@ -856,6 +930,27 @@ check('the black sky is at the bottom and the words are over it', () => {
         want(hits === 1 || (x === each * Math.round(x / each) && hits === 2),
             x + ' px across is on ' + hits + ' plates');
     }
+    // The four name rows: on the face, above the ship's strip, all the same width,
+    // stacked without gaps, and not targets while there is no name to pick.
+    const names = exits.filter((plate) => plate !== out);
+    want(names.length === 4, 'there are ' + names.length + ' name rows, not four');
+    names.forEach((plate) => {
+        const box = plate.hitArea;
+        want(box.x >= 0 && box.y >= 0 && box.x + box.width <= game.WIDTH && box.y + box.height <= game.HEIGHT,
+            'a name row hangs off the face: ' + JSON.stringify(box));
+        want(!plate.interactive, 'a name row is a target while no name is being picked');
+        want(!!plate.parentElement, 'a name row has no framework element, so a finger would miss it');
+        want(plate.calls.fill === 0 && plate.calls.rect === 0,
+            'a name row draws something while it is off, so it covers the face');
+    });
+    names.sort((a, b) => a.hitArea.y - b.hitArea.y);
+    names.forEach((plate, at) => {
+        if (!at) return;
+        const above = names[at - 1].hitArea;
+        want(Math.abs(plate.hitArea.y - (above.y + above.height)) < 0.001,
+            'name rows ' + (at - 1) + ' and ' + at + ' do not stack: ' + JSON.stringify([plate.hitArea, above]));
+        want(plate.hitArea.width === above.width, 'the name rows are different widths');
+    });
 });
 
 check('the ship and three spare ships are drawn, no rocks yet', () => {
@@ -972,9 +1067,11 @@ check('a game over that makes the board asks for a name', () => {
     want(initials.indexOf('[') >= 0, 'the initials line says "' + initials + '", with no letter to change');
     want(/Tap/.test(hint), 'the hint says "' + hint + '"');
     want(!live.field.ship.visible, 'the ship is still on the face after the end');
-    want(calls.speech.length === 1, 'he said ' + calls.speech.length + ' things at the end');
+    // Two things, in this order: the score, then the question. The name is never
+    // said before the news it belongs to.
+    want(calls.speech.length === 2, 'he said ' + calls.speech.length + ' things at the end');
     want(/Game over/.test(calls.speech[0]), 'he said "' + calls.speech[0] + '"');
-    want(/initials/i.test(calls.speech[0]), 'he never asked for the name: "' + calls.speech[0] + '"');
+    want(/initials/i.test(calls.speech[1]), 'he never asked for the name: "' + calls.speech[1] + '"');
     // Nothing is on the disk yet: a score with no name on it must not reach the
     // board, so a half-typed name cannot cost a round.
     want(!fs.existsSync(path.join(STORE, 'score.json')),
@@ -1670,6 +1767,225 @@ check('a swipe is not a tap, and the tap it drags along with it is dropped', () 
         page.close();
         throw error;
     }
+});
+
+// ---- 1.9.0: the name comes from the robot's own list ----------------------
+//
+// The face never was a keyboard. The robot already keeps the people in his loop
+// - first name, last name - so the initials are read off that list, and the only
+// question left is which of them just played.
+
+const who = require(path.join(SKILL, 'who.js'));
+
+function emptyBoard() {
+    fs.mkdirSync(STORE, { recursive: true });
+    fs.writeFileSync(path.join(STORE, 'score.json'),
+        JSON.stringify({ best: 0, scores: [], last: '' }));
+}
+
+function readBoard() {
+    return JSON.parse(fs.readFileSync(path.join(STORE, 'score.json'), 'utf8'));
+}
+
+check('who: two letters off a real name, and the owner first', () => {
+    want(typeof who.initials === 'function', 'who.js has no initials()');
+    want(typeof who.read === 'function', 'who.js has no read()');
+    want(who.initials('Christopher', 'Hamilton') === 'CH',
+        'initials of Christopher Hamilton is "' + who.initials('Christopher', 'Hamilton') + '"');
+    want(who.initials('  jibo ', 'hiss') === 'JH',
+        'initials did not tidy the spacing: "' + who.initials('  jibo ', 'hiss') + '"');
+    // A half name is no name: one letter on a board is a worse guess than asking.
+    want(who.initials('Christopher', '') === '', 'a first name alone gave "' + who.initials('Christopher', '') + '"');
+    want(who.initials(null, undefined) === '', 'nothing at all gave "' + who.initials(null, undefined) + '"');
+
+    const owner = loopNode('Christopher', 'Hamilton', 'u1');
+    const other = loopNode('Dana', 'Reyes', 'u2');
+    const himself = loopNode('Jibo', 'Robot', 'root', { jibo: true });
+    const made = who.person(owner, true);
+    want(made && made.initials === 'CH', 'the owner came out as ' + JSON.stringify(made));
+    want(made && made.name === 'CHRISTOPHER', 'the row under the initials says "' + (made && made.name) + '"');
+    want(who.person(himself, false) === null, 'the robot put himself on the board');
+    want(who.person(loopNode('Jibo', '', 'u3'), false) === null, 'a person with one name was offered');
+
+    const sorted = who.order([who.person(other, false), who.person(owner, true)]);
+    want(sorted.length === 2 && sorted[0].initials === 'CH',
+        'the owner is not first: ' + sorted.map((one) => one.initials).join(','));
+    const crowded = [other, owner, loopNode('Ann', 'Bell', 'u4'), loopNode('Cal', 'Dee', 'u5')]
+        .map((node) => who.person(node, false));
+    want(who.order(crowded).length === who.MAX,
+        'the face was offered more rows than it has room for');
+
+    // Nobody enrolled is not a failure: the face has to be able to say so.
+    let answer = null;
+    who.read(null, (error, people) => { answer = { error: error, people: people }; });
+    want(answer && answer.people.length === 0, 'a missing knowledge base answered ' + JSON.stringify(answer));
+
+    answer = null;
+    who.read(loopKb([other, owner], 'u1'), (error, people) => { answer = { error: error, people: people }; });
+    want(answer && answer.people.length === 2, 'the loop read back as ' + JSON.stringify(answer));
+    want(answer.people[0].initials === 'CH', 'the loop came back in the wrong order: ' + answer.people.map((one) => one.initials).join(','));
+});
+
+check('his initials come from the robot, so a good round files itself', () => {
+    emptyBoard();
+    loopPeople = [loopNode('Christopher', 'Hamilton', 'u1')];
+    loopOwner = 'u1';
+    jibo.kb = loopKb(loopPeople, loopOwner);
+
+    const skill = boot();
+    tapAt(640, 300);
+    want(skill.state.status === 'playing', 'the round did not start: ' + skill.state.status);
+    const said = calls.speech.length;
+    want(endRound(skill, 70) === 'over', 'the round did not end: ' + skill.state.status);
+
+    // No touch, no letters: the name was already on the robot.
+    want(skill.entry === null, 'the keyboard opened with a name sitting on the robot');
+    want(skill.pick === null, 'the face asked which person it was when there is only one');
+    const [, title, sub, , initials, b1] = labels(activeView);
+    want(title === 'GAME OVER', 'the title says "' + title + '" instead of the board');
+    want(/SCORE 00070/.test(sub), 'the line under it says "' + sub + '"');
+    want(initials === '', 'the typing line is on the face: "' + initials + '"');
+    want(b1 === screens.row({ initials: 'CH', score: 70 }),
+        'the board shows "' + b1 + '" instead of "' + screens.row({ initials: 'CH', score: 70 }) + '"');
+
+    const saved = readBoard();
+    want(saved.scores.length === 1, 'the disk holds ' + saved.scores.length + ' rows');
+    want(saved.scores[0].initials === 'CH', 'the row on disk is named "' + saved.scores[0].initials + '"');
+    want(saved.scores[0].score === 70, 'the row on disk holds ' + saved.scores[0].score);
+    // The score first, then the name: two things, in that order.
+    want(calls.speech.length === said + 2, 'he said ' + (calls.speech.length - said) + ' things at the end of a round');
+    want(/Game over/.test(calls.speech[said]), 'he said "' + calls.speech[said] + '"');
+    want(/CHRISTOPHER/.test(String(calls.speech[said + 1] || '')),
+        'he did not say whose round it was: "' + calls.speech[said + 1] + '"');
+});
+
+check('with more than one person the face asks which, and files nothing on its own', () => {
+    emptyBoard();
+    loopPeople = [loopNode('Dana', 'Reyes', 'u2'), loopNode('Christopher', 'Hamilton', 'u1')];
+    loopOwner = 'u1';
+    jibo.kb = loopKb(loopPeople, loopOwner);
+
+    const skill = boot();
+    tapAt(640, 300);
+    want(endRound(skill, 80) === 'over', 'the round did not end');
+    want(!!skill.pick, 'the face did not ask which person just played');
+    want(skill.entry === null, 'the keyboard opened instead of the question');
+
+    const [, title, sub, hint, initials, , , , leave, n1, n2, n3, n4] = labels(activeView);
+    want(title === 'NEW HIGH SCORE', 'the title says "' + title + '"');
+    want(sub === 'SCORE ' + screens.pad(80), 'the line under it says "' + sub + '"');
+    want(initials === '', 'the typing line is on the face too: "' + initials + '"');
+    want(/Tap the name/.test(hint), 'the hint says "' + hint + '"');
+    want(leave === 'LEAVE', 'the way out is missing while the question is up');
+    // The owner first, even though the loop named him second: the odds are he is
+    // the one holding the controller.
+    want(/^CH\s+CHRISTOPHER$/.test(n1), 'the first row is "' + n1 + '"');
+    want(/^DR\s+DANA$/.test(n2), 'the second row is "' + n2 + '"');
+    // The rows are filled with no holes: the way back to letters sits directly
+    // under the last name, not at the bottom of the screen with a blank between.
+    want(n3 === 'TYPE MY OWN', 'the row after the last name is "' + n3 + '"');
+    want(n4 === '', 'a fourth row with two people in the loop: "' + n4 + '"');
+
+    // A name that lands on the board without a finger is the fault 1.8.x was
+    // answering, so the question waits as long as it has to.
+    hold(skill, 1400);
+    want(!!skill.pick, 'the question gave up after ' + (1400 * 16 / 1000).toFixed(1) + ' s');
+    let saved = readBoard();
+    want(saved.scores.length === 0, 'a row was written before a finger touched the face');
+    want(saved.best === 0, 'the best on disk is ' + saved.best);
+
+    // The second row, tapped where a person would put a finger.
+    const what = tapAt(640, 511);
+    want(what === 'DR', 'a tap on the second name answered "' + what + '"');
+    want(skill.pick === null, 'the question is still up after it was answered');
+    const b1 = labels(activeView)[5];
+    want(b1 === screens.row({ initials: 'DR', score: 80 }),
+        'the board shows "' + b1 + '" after the tap');
+    saved = readBoard();
+    want(saved.scores.length === 1 && saved.scores[0].initials === 'DR',
+        'the disk holds ' + JSON.stringify(saved.scores));
+});
+
+check('the row after the last name is the way back to the keyboard', () => {
+    emptyBoard();
+    loopPeople = [loopNode('Christopher', 'Hamilton', 'u1'), loopNode('Dana', 'Reyes', 'u2')];
+    loopOwner = 'u1';
+    jibo.kb = loopKb(loopPeople, loopOwner);
+
+    const skill = boot();
+    tapAt(640, 300);
+    want(endRound(skill, 90) === 'over', 'the round did not end');
+    want(!!skill.pick, 'the face did not ask which person played');
+    // Two names, so the way back to letters is the third row down.
+    want(labels(activeView)[11] === 'TYPE MY OWN', 'the third row is "' + labels(activeView)[11] + '"');
+    const what = tapAt(640, 424 + 2 * 58 + 29);
+    want(what === 'type', 'the third row answered "' + what + '"');
+    want(skill.pick === null, 'the question is still up');
+    want(!!skill.entry, 'the keyboard did not open');
+    const [, title, , , initials] = labels(activeView);
+    want(title === 'NEW HIGH SCORE', 'the title says "' + title + '"');
+    want(initials.indexOf('[') >= 0, 'the typing line says "' + initials + '", with no letter to change');
+    want(readBoard().scores.length === 0, 'a row was written by asking for the keyboard');
+});
+
+check('a robot with nobody in its loop still asks the old way', () => {
+    emptyBoard();
+    jibo.kb = loopKb([], null);
+    let skill = boot();
+    tapAt(640, 300);
+    want(endRound(skill, 55) === 'over', 'the round did not end');
+    want(!!skill.entry, 'an empty loop left the face with no way to take a name');
+    want(skill.pick === null, 'the face offered a picker with nobody in it');
+    want(labels(activeView)[4].indexOf('[') >= 0, 'the typing line never appeared');
+
+    // The same with no knowledge base at all, which is a robot still coming up.
+    emptyBoard();
+    jibo.kb = null;
+    skill = boot();
+    tapAt(640, 300);
+    want(endRound(skill, 56) === 'over', 'the round did not end');
+    want(!!skill.entry, 'a missing knowledge base left the face with no way to take a name');
+});
+
+check('a loop that never answers still asks the old way, on its own clock', () => {
+    emptyBoard();
+    // The service is up but silent: no callback ever comes back.
+    jibo.kb = { loop: { loadRoot() {}, loadLoop() {} } };
+    const skill = boot();
+    tapAt(640, 300);
+    want(skill.state.status === 'playing', 'the round did not start');
+
+    // The harness never turns the event loop, so the guard's clock is caught here
+    // and run by hand - which is exactly what the robot's loop would do.
+    const realSet = global.setTimeout;
+    const armed = [];
+    let ended = '';
+    global.setTimeout = (fn, ms) => { armed.push({ fn: fn, ms: ms }); return { guard: true }; };
+    try { ended = endRound(skill, 60); } finally { global.setTimeout = realSet; }
+
+    want(ended === 'over', 'the round did not end');
+    want(skill.entry === null, 'the face opened the keyboard without waiting for the loop');
+    want(armed.length === 1, 'the wait set ' + armed.length + ' clocks, not one');
+    want(armed[0].ms === 1500, 'the wait is ' + armed[0].ms + ' ms, not 1500');
+    armed[0].fn();
+    want(!!skill.entry, 'the clock ran out and the face still said nothing');
+    want(labels(activeView)[4].indexOf('[') >= 0, 'the clock ran out and the typing line is not there');
+});
+
+check('with no name being picked the rows are not targets, so that strip is still the gun', () => {
+    emptyBoard();
+    loopPeople = [loopNode('Christopher', 'Hamilton', 'u1'), loopNode('Dana', 'Reyes', 'u2')];
+    loopOwner = 'u1';
+    jibo.kb = loopKb(loopPeople, loopOwner);
+    const skill = boot();
+    tapAt(640, 300);
+    want(skill.state.status === 'playing', 'the round did not start');
+    // The middle of where row two sits, while a round is running.
+    const what = tapAt(640, 511);
+    want(what === 'aim' || what === 'shot',
+        'a touch where the name rows sit answered "' + what + '" instead of reaching the gun');
+    want(skill.pick === null, 'a name question opened during a round');
+    want(skill.entry === null, 'the keyboard opened during a round');
 });
 
 // ---- report --------------------------------------------------------------
