@@ -1,7 +1,7 @@
 # Jibo Meteroids — 5x1 / BEacon installer
 
 The 1979 arcade cabinet, as much of it as a face and one finger can carry:
-`jibo-meteroids-kit-1.8.0.zip`. The file name carries the version, so an older download
+`jibo-meteroids-kit-1.8.1.zip`. The file name carries the version, so an older download
 sitting in your Downloads folder can never be mistaken for this one.
 
 **The name.** *Asteroids* is Atari's trademark for its 1979 game, so this build is
@@ -19,18 +19,30 @@ score is worth more the smaller the thing you hit — 20 for a big rock, 50 for 
 
 1. Build the ZIP (or use the one already here): `sh tools/build.sh`
 2. On the Jibo, open BEacon: `http://<jibo-ip>:8123` → **Store** → **Upload ZIP** →
-   `jibo-meteroids-kit-1.8.0.zip`. Upload the ZIP file itself. On the zo.pub page click the
-   `jibo-meteroids-kit-1.8.0.zip` row, or use the direct link; do **not** use the page's *download
+   `jibo-meteroids-kit-1.8.1.zip`. Upload the ZIP file itself. On the zo.pub page click the
+   `jibo-meteroids-kit-1.8.1.zip` row, or use the direct link; do **not** use the page's *download
    all* button. That button wraps every file in a second ZIP, and BEacon refuses it with
    "ZIP needs one root manifest.json, optionally inside one folder" — the same message an
    unrelated ZIP gets, because what arrived has no `manifest.json` in it at all.
    The download is one file, no page and no buttons:
-   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.8.0.zip`. If the file in
+   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.8.1.zip`. If the file in
    your Downloads folder will not install, open it and look at the top level: it must contain
    `manifest.json`, `icon.png` and a `meteroids` folder, and nothing else above them.
 3. Launch **Jibo Meteroids** from the menu, or say one of its phrases: "Hey Jibo, play
    meteroids", "meteroids", "meteoroids", "space rocks", "shoot the rocks", "rock
    blaster" or "meteor game".
+1.8.1 adds the way out that does not depend on a gesture. Swiping down pauses, and on the
+robot a pause that a swipe had just made would not open again with a second swipe: the flick
+arrived as a touch and a swipe together, the touch put the round back and the swipe stopped it
+again, so the face stayed on `PAUSED` however often it was swiped. A gesture that can
+arrive in either order cannot be the only door. So the pause screen now has a word in the
+bottom-right corner — `LEAVE` — and touching it goes home. The title and the game-over screens
+carry the same box, because the corner is in the same place on the screens where there is
+nothing to lose. The box is off while a round is running, so that corner is still a shot, and
+it is absent while initials are being typed. The second swipe down still works; it is no
+longer the only thing that does. The bottom line of the pause names both: `Swipe down again,
+or touch LEAVE`.
+
 1.8.0 is the aiming, and it is the change you asked for: **the tap carries your choice, not
 the computer's.** The old build swung the gun onto whichever rock was nearest, so the gun
 could be pointing at something you had not chosen. Now:
@@ -84,13 +96,17 @@ a round.
 speed for a swipe: a ten-pixel flick and a deliberate drag down the face arrive as the same
 event, so one-handed play used to end in the main eye without warning. Now the first swipe
 down **pauses**: the sky dims, `PAUSED` comes up, and `Touch to keep playing` puts the round
-back exactly where it stopped. A second swipe down leaves. On the title screen and the
-game-over screen there is nothing to lose, so a swipe goes straight out, as it does
-everywhere else.
+back exactly where it stopped. A second swipe down leaves, and so does touching the `LEAVE`
+box in the bottom-right corner of that screen — the box is there because on the robot a swipe
+that pauses does not reliably unpause: a flick reaches the skill as a touch and a swipe in
+either order, and when the touch comes last it puts the round back and the swipe stops it
+again. On the title screen and the game-over screen there is nothing to lose, so a swipe goes
+straight out, as it does everywhere else, and those two screens carry the same `LEAVE` box.
+While a round is running the box is off, so a touch in that corner is a shot like any other.
 
 The ZIP has `manifest.json` and `icon.png` at the top plus one package folder one level
 down (`meteroids/`). BEacon's own check is the same one written down at docs.5x1.com/skills/anatomy;
-`node tools/check-zip.js ../jibo-meteroids-kit-1.8.0.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
+`node tools/check-zip.js ../jibo-meteroids-kit-1.8.1.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
 that is a different platform.
 
 ## How you play it
@@ -107,6 +123,11 @@ the pebble worth a hundred.
 A touch that drifts up to about 110 px from the marked rock keeps the rock and fires, because
 fingers drift and losing your aim mid-tap would be the game mishearing you. A touch further
 away is a new choice: the gun turns there and the shot waits for the next touch.
+
+**Getting out.** A swipe down pauses. To leave, touch the `LEAVE` box in the bottom-right
+corner of the pause, the title or the game-over screen; a second swipe down still works, but
+the box is the one that does not depend on a gesture arriving in the right order. During a
+round the corner is a plain piece of face and a touch there is a shot.
 
 How the face is divided, and why: this runtime does not hand a skill the finger's
 coordinates. A touch arrives as a framework action on whichever display the finger landed
@@ -291,11 +312,16 @@ That is what 1.7.2 fixed. The robot's own next complaint was the gun: touching t
 the face fired off to the right, because the shot was placed on the line to the nearest rock
 whatever the barrel was doing. 1.7.3 makes the barrel the thing that aims, so what the
 player sees and what the shot does are the same thing, and 1.8.0 puts the choice of rock in
-the finger instead of in the game. **1.7.2, 1.7.3 and 1.8.0 have not been on a robot** — the
-first things to try are a touch on a rock you did not want (it should mark that rock and only
-that rock), a second touch before the swing finishes (it should go past), and the bottom line
-switching from `Tap a rock to take aim` to `Tap to fire`. The harness, the ZIP check and the
-preview still gate every change before it reaches the robot.
+the finger instead of in the game. **1.7.2, 1.7.3, 1.8.0 and 1.8.1 have not been on a robot**
+— the first things to try are a touch on a rock you did not want (it should mark that rock and
+only that rock), a second touch before the swing finishes (it should go past), and the bottom
+line switching from `Tap a rock to take aim` to `Tap to fire`. Then the way out: the robot's
+report was that swiping down paused but would not go home, so the thing to try is a touch on
+`LEAVE` while paused, and a swipe down while paused as well, to see which of the two the
+robot now obeys. The harness, the ZIP check and the preview still gate every change before it
+reaches the robot, and the corner box is in all three of them: the checks assert that it says
+`LEAVE` on the three stopped screens, that touching it exits once without resuming the round,
+and that it is switched off and inert during play so that corner is still a shot.
 
 The touch is the part that took the most care, and it is worth knowing why: a real Jibo tap
 only fires through the framework's own hit test, and the framework's own hit test stops at
@@ -312,7 +338,7 @@ the harness covers.
 
 The Store does not take uploads: it lists public GitHub repositories and installs their
 latest release. `PUBLISHING.md` is the four-step version of that — files at the repo root, a
-release tagged `v1.8.0` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
+release tagged `v1.8.1` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
 then a person reviews it. `banner.png` (1280 × 720) is the card picture the Store shows;
 `tools/build.sh` leaves it out of the ZIP, because the Store reads the README, the banner and
 the manifest from the release tag rather than from the download.

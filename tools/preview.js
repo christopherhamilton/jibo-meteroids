@@ -47,6 +47,7 @@ function capture(g, shards, name, opts) {
         sub: hud.sub,
         hint: hud.hint,
         initials: hud.initials,
+        leave: hud.leave,
         rows: [hud.b1, hud.b2, hud.b3],
         status: g.status,
         paused: !!o.paused,

@@ -59,6 +59,9 @@ def rotated(points, angle, ox, oy, scale=1.0):
 
 SHIP = [(26, 0), (-16, 15), (-8, 0), (-16, -15)]
 
+# index.js LEAVE_X / LEAVE_Y / LEAVE_W / LEAVE_H, in the same units.
+LEAVE = (1000, 626, 220, 68)
+
 
 def closed(points):
     return points + [points[0]]
@@ -114,6 +117,14 @@ def draw_frame(data, frame):
         text_left(d, 470, 448 + at * 52, value, 28)
     text_centered(d, width / 2, 474, frame.get("initials"), 62, WHITE, bold=True)
     text_centered(d, width / 2, 676, frame["hint"], 21, MUTED)
+
+    # The way out: the box decorate() builds into the corner plate, drawn only when
+    # screens.hud fills the word in - the three stopped screens, never a live round.
+    if frame.get("leave"):
+        left, top, wide, high = LEAVE
+        d.rectangle([left * SS, top * SS, (left + wide) * SS, (top + high) * SS],
+                    outline=WHITE, width=2 * SS)
+        text_centered(d, left + wide / 2, top + high / 2, frame["leave"], 22)
 
     for i in range(min(frame["lives"], 5)):
         d.line(closed(rotated(SHIP, -math.pi / 2, 74 + i * 34, 100, 0.55)),

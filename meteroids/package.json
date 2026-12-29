@@ -1,6 +1,6 @@
 {
   "name": "@be/jibo-meteroids",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Meteroids on Jibo's face: rocks come down, a touch fires, the debris flies.",
   "main": "index.js",
   "config": {

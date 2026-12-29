@@ -60,6 +60,19 @@ var DRAG_PX = 30;
 var FLICK_PX = 70;
 var TAP_AFTER_SWIPE = 250;
 
+// The way out, in the bottom-right corner: a word in a box a finger can land on.
+//
+// A second swipe is the documented exit and it stays, but it is a gesture the
+// framework has to recognise, and one flick can reach this skill as a tap and a
+// swipe in either order - resumed by the tap, paused again by the swipe, which
+// looks exactly like a pause with no way home. A touch on a plate is the one
+// input this robot has proven, so the exit is a touch. It is turned off while a
+// round is running: the same corner is a shot at the right-hand rocks then.
+var LEAVE_X = 1000;
+var LEAVE_Y = 626;
+var LEAVE_W = 220;
+var LEAVE_H = 68;
+
 // Node 6 has no mkdir -p, and /opt/jibo/Knowledge may itself be missing.
 function mkdirp(dir) {
     var parts = String(dir).split('/').filter(Boolean);
@@ -281,6 +294,8 @@ class MeteroidsSkill extends BeSkill {
         this.field = null;
         this.bg = null;
         this.plates = null;
+        this.leavePlate = null;
+        this.leaveOn = false;
         this.lastAt = 0;
         this.paused = false;
         this.pausedAt = 0;
@@ -358,6 +373,10 @@ class MeteroidsSkill extends BeSkill {
         list.push(rowof('b3', 552));
         list.push(label('initials', 474, 62, INK, { bold: true }));
         list.push(label('hint', 676, 21, MUTED, { font: LIGHT }));
+        // The way out: one word inside the box decorate() makes. Empty unless the
+        // game is stopped, which is what screens.hud decides.
+        list.push(label('leave', LEAVE_Y + LEAVE_H / 2, 22, INK,
+            { anchor: 0.5, x: LEAVE_X + LEAVE_W / 2, width: LEAVE_W }));
 
         return list;
     }
@@ -401,6 +420,8 @@ class MeteroidsSkill extends BeSkill {
             plate.on('tap', tap);
             this.zone(plate, tap);
         }
+
+        this.leavePlate = this.makeLeave();
     }
 
     // A plate's callback. The middle of its column is where a finger on it is
@@ -412,6 +433,26 @@ class MeteroidsSkill extends BeSkill {
     // The robot's own hit test finds the display under the finger and fires the
     // element that owns it; a bare PIXI shape owns nothing. The plate's own
     // events stay as a backstop for a desktop browser.
+
+    // The way out: one plate above all the columns, in the corner screens.hud
+    // says to fill. On top because that is the corner a finger must reach the
+    // exit from, not the gun; off while playing, because the same corner is the
+    // right-hand rocks then.
+    makeLeave() {
+        var PIXI = global.PIXI;
+        if (!PIXI || !this.view || !this.view.stage) return null;
+        var plate = new PIXI.Graphics();
+        plate.hitArea = new PIXI.Rectangle(LEAVE_X, LEAVE_Y, LEAVE_W, LEAVE_H);
+        plate.interactive = false;
+        plate.buttonMode = false;
+        this.view.stage.addChild(plate);
+        var tap = () => this.leave();
+        plate.on('pointertap', tap);
+        plate.on('tap', tap);
+        this.zone(plate, tap);
+        return plate;
+    }
+
     zone(plate, tap) {
         var views = null;
         try { views = jibo.face.views; } catch (error) { views = null; }
@@ -460,6 +501,25 @@ class MeteroidsSkill extends BeSkill {
         this.setText('b3', vm.b3 || '');
         this.setText('initials', vm.initials || '');
         this.setText('hint', vm.hint || '');
+        this.setText('leave', vm.leave || '');
+        this.showLeave(!!vm.leave);
+    }
+
+    // The box in the corner, filled in only while the game is stopped. Drawn once
+    // per change of state, not once per frame.
+    showLeave(on) {
+        if (!this.leavePlate) return false;
+        if (on === this.leaveOn) return false;
+        this.leaveOn = on;
+        this.leavePlate.interactive = on;
+        this.leavePlate.buttonMode = on;
+        this.leavePlate.clear();
+        if (!on) return true;
+        this.leavePlate.lineStyle(2, 0xFFFFFF, 0.85);
+        this.leavePlate.beginFill(0xFFFFFF, 0.05);
+        this.leavePlate.drawRect(LEAVE_X, LEAVE_Y, LEAVE_W, LEAVE_H);
+        this.leavePlate.endFill();
+        return true;
     }
 
     // ---- the loop ----------------------------------------------------------

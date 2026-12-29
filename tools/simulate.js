@@ -743,8 +743,10 @@ function boot() {
     return skill;
 }
 
+// The first eight are the ones every screen has had since 1.7.0, in order; the
+// ninth is the word in the corner box, appended so no existing index moved.
 function labels(view) {
-    return ['score', 'title', 'sub', 'hint', 'initials', 'b1', 'b2', 'b3']
+    return ['score', 'title', 'sub', 'hint', 'initials', 'b1', 'b2', 'b3', 'leave']
         .map((id) => String((view.getComponentById(id) || {}).text || ''));
 }
 
@@ -819,8 +821,22 @@ check('the black sky is at the bottom and the words are over it', () => {
     want(firstLabel > 0, 'nothing was drawn under the words');
     const layerAt = kids.findIndex((kid) => kid instanceof FakeContainer);
     want(layerAt === 1, 'the game layer sits at ' + layerAt + ', not 1');
-    const plates = kids.filter((kid) => kid && kid.hitArea);
-    want(plates.length === game.COLUMNS, 'the face has ' + plates.length + ' touch plates, not ' + game.COLUMNS);
+    // Two kinds of plate: the strip (one column each, as tall as the face) and the
+    // LEAVE box in the corner, which is the only one that draws anything.
+    const all = kids.filter((kid) => kid && kid.hitArea);
+    const plates = all.filter((plate) => plate.hitArea.height === game.HEIGHT);
+    const exits = all.filter((plate) => plate.hitArea.height !== game.HEIGHT);
+    want(plates.length === game.COLUMNS, 'the face has ' + plates.length + ' touch columns, not ' + game.COLUMNS);
+    want(exits.length === 1, 'the face has ' + exits.length + ' boxes beside the strip, not one');
+    const out = exits[0];
+    want(kids.indexOf(out) > kids.indexOf(plates[plates.length - 1]),
+        'the way out is under the strip, so a finger in that corner would reach the gun instead');
+    const box = out.hitArea;
+    want(box.x >= 0 && box.y >= 0 && box.x + box.width <= game.WIDTH && box.y + box.height <= game.HEIGHT,
+        'the way out hangs off the face: ' + JSON.stringify(box));
+    want(box.width < game.WIDTH / 2 && box.height < game.HEIGHT / 4,
+        'the way out is ' + box.width + 'x' + box.height + ', too big to be a corner');
+    want(!!out.parentElement, 'the way out has no framework element, so a finger would miss it');
     const highestLabel = kids.reduce((at, kid, i) => (kid && kid.component ? i : at), -1);
     plates.forEach((plate) => {
         want(kids.indexOf(plate) > highestLabel, 'a touch plate is under the words');
@@ -1055,9 +1071,12 @@ check('no wave number is ever shown, and the sky is never left empty', () => {
     want(waves.size >= 3, 'the game went through ' + waves.size + ' waves');
 });
 
-// The strip is the whole face, and it is the display under the finger.
+// The strip is the whole face, and it is the display under the finger. The LEAVE
+// box has a hitArea too and sits on top of the strip, so the strip is the plate as
+// tall as the face, not simply the last one made.
 function flick() {
-    const plate = activeView.stage.children.filter((kid) => kid && kid.hitArea).pop();
+    const plate = activeView.stage.children
+        .filter((kid) => kid && kid.hitArea && kid.hitArea.height >= 700).pop();
     if (!plate || !plate.parentElement) return 'no strip';
     return plate.parentElement.triggerActions('swipe');
 }
@@ -1104,6 +1123,80 @@ check('a touch picks the round up exactly where it stopped', () => {
     for (let i = 0; i < 10; i++) { fakeNow += 16; live.advance(16); }
     want(rock.y > y, 'nothing moved after the resume: ' + y + ' -> ' + rock.y);
     want(/aim|fire/.test(labels(activeView)[3]), 'the hint is "' + labels(activeView)[3] + '"');
+});
+
+// The exit a finger can simply land on. A second swipe is a gesture the framework
+// has to recognise, and it can deliver one flick as a tap and a swipe in either
+// order - the tap resumes, the swipe pauses again, and the player is stuck on a
+// paused round with nothing that answers. A plate tap is the one input that has
+// run on the robot.
+check('a paused round has a box you can touch to leave', () => {
+    const skill = new Skill();
+    skill.clock = () => fakeNow;
+    fakeNow += 1000;
+    skill.open({});
+    fakeNow += 100;
+    tapAt(640, 300);
+    want(skill.state.status === 'playing', 'the round did not start: ' + skill.state.status);
+    fakeNow += 700;
+    flick();
+    want(skill.paused === true, 'a swipe did not pause the round');
+    const [, title, sub, hint, , , , , leave] = labels(activeView);
+    want(title === 'PAUSED', 'the face says "' + title + '"');
+    want(/LEAVE/.test(sub), 'the line under it does not name the box: "' + sub + '"');
+    want(hint === 'Touch to keep playing', 'the hint says "' + hint + '"');
+    want(leave === 'LEAVE', 'the corner box says "' + leave + '"');
+    const exits = calls.exits;
+    tapAt(1110, 660);
+    want(calls.exits === exits + 1, 'touching the LEAVE box did not leave');
+    want(skill.paused === true, 'the LEAVE box resumed the round instead of leaving');
+});
+
+check('the LEAVE box is off while the round is running, so that corner is a shot', () => {
+    const skill = new Skill();
+    skill.clock = () => fakeNow;
+    fakeNow += 1000;
+    skill.open({});
+    fakeNow += 100;
+    tapAt(640, 300);
+    want(skill.state.status === 'playing', 'the round did not start: ' + skill.state.status);
+    want(labels(activeView)[8] === '', 'the corner offers "' + labels(activeView)[8] + '" during play');
+    const out = activeView.stage.children.filter((kid) => kid && kid.hitArea && kid.hitArea.height < game.HEIGHT)[0];
+    want(!!out && out.interactive === false, 'the corner box is still live during play');
+    const exits = calls.exits;
+    const rock = { id: 99, size: 1, r: game.SIZES[1].r, x: 1100, y: 200, vx: 0, vy: 0, rot: 0, spin: 0, shape: 0 };
+    skill.state.rocks = [rock];
+    const what = tapAt(1110, 660);
+    want(calls.exits === exits, 'a touch in the corner left the skill mid-round');
+    want(what === 'aim', 'the corner touch answered "' + what + '" instead of aiming at the rock');
+    want(skill.state.ship.target === rock, 'the corner touch did not pick the rock under it');
+});
+
+check('the title screen and the game-over screen have the same way out', () => {
+    const skill = new Skill();
+    skill.clock = () => fakeNow;
+    fakeNow += 1000;
+    skill.open({});
+    want(labels(activeView)[1] === 'METEROIDS', 'the title says "' + labels(activeView)[1] + '"');
+    want(labels(activeView)[8] === 'LEAVE', 'the title screen has no way out: "' + labels(activeView)[8] + '"');
+    let exits = calls.exits;
+    tapAt(1110, 660);
+    want(calls.exits === exits + 1, 'the LEAVE box on the title screen did nothing');
+
+    const over = new Skill();
+    over.clock = () => fakeNow;
+    fakeNow += 1000;
+    over.open({});
+    fakeNow += 100;
+    tapAt(640, 300);
+    endRound(over, 60);
+    want(over.state.status === 'over', 'the round did not end: ' + over.state.status);
+    over.keepEntry();
+    want(labels(activeView)[1] === 'GAME OVER', 'the face says "' + labels(activeView)[1] + '"');
+    want(labels(activeView)[8] === 'LEAVE', 'the game-over screen has no way out: "' + labels(activeView)[8] + '"');
+    exits = calls.exits;
+    tapAt(1110, 660);
+    want(calls.exits === exits + 1, 'the LEAVE box on the game-over screen did nothing');
 });
 
 check('one flick is one action, and the second swipe leaves', () => {

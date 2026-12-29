@@ -9,7 +9,7 @@
 
 var board = require('./board');
 
-var VERSION = '1.8.0';
+var VERSION = '1.8.1';
 
 function pad(value) {
     var text = String(Math.max(0, Math.floor(value || 0)));
@@ -41,6 +41,9 @@ function hud(g, opts) {
         title: '',
         sub: '',
         hint: '',
+        // The word in the corner box: the way out, and it is only there while the
+        // game is stopped. During play that corner is a shot.
+        leave: '',
         initials: '',
         b1: '',
         b2: '',
@@ -61,6 +64,7 @@ function hud(g, opts) {
         rows(vm, o.scores);
         vm.sub = (o.scores && o.scores.length) ? 'HIGH SCORES' : 'Shoot the rocks before they reach me';
         vm.hint = 'Touch to start';
+        vm.leave = 'LEAVE';
         return vm;
     }
 
@@ -69,13 +73,15 @@ function hud(g, opts) {
         rows(vm, o.scores);
         vm.sub = 'SCORE ' + pad(g.score) + (g.newBest ? ' \u00b7 NEW BEST' : '');
         vm.hint = 'Touch to play again';
+        vm.leave = 'LEAVE';
         return vm;
     }
 
     if (o.paused) {
         vm.title = 'PAUSED';
-        vm.sub = 'Swipe down again to leave';
+        vm.sub = 'Swipe down again, or touch LEAVE';
         vm.hint = 'Touch to keep playing';
+        vm.leave = 'LEAVE';
         return vm;
     }
 
