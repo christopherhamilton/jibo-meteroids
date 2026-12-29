@@ -1127,8 +1127,21 @@ check('the board comes back off the disk', () => {
 });
 
 check('touching again starts a clean game with the old best', () => {
+    // The first sound of a round is the rising coin note, so it is here, on the
+    // tap that starts the round, that the sound is listened to.
+    const heard = fakeAudio(0);
+    const hadCtor = global.AudioContext;
+    global.AudioContext = heard.Context;
+    live.reloadSettings();
     fakeNow += game.OVER_GAP + 100;
     tapAt(640, 500);
+    want(heard.made.length === 1,
+        'the tap that started the round made ' + heard.made.length + ' sounds, not one');
+    const coin = heard.made[0];
+    want(coin.connected && coin.gain && coin.gain.target, 'the start note was never connected to the speaker');
+    want(coin.ramps.length === 1 && coin.ramps[0].to > coin.from,
+        'the start note sweeps ' + coin.from + ' Hz to ' + (coin.ramps[0] && coin.ramps[0].to) + ', which does not rise');
+    global.AudioContext = hadCtor;
     want(live.state.status === 'playing', 'the game is ' + live.state.status);
     want(live.state.score === 0, 'the new game starts at ' + live.state.score);
     want(live.state.best === scored, 'the best is ' + live.state.best + ', not ' + scored);
@@ -1505,11 +1518,12 @@ check('the board is on the title screen when he comes back', () => {
 // written down: the laser can be argued about without ears.
 const AT = 3.5;
 
-function fakeAudio() {
+function fakeAudio(at) {
     const made = [];
+    const T = at;                       // the clock the page's sounds are dated from
 
     function FakeContext() {
-        this.currentTime = AT;
+        this.currentTime = T;
         this.destination = { name: 'speaker' };
         this.made = made;
         this.state = 'suspended';      // what Chrome 53 hands back outside a gesture
@@ -1525,11 +1539,11 @@ function fakeAudio() {
         const osc = { type: 'sine', from: null, ramps: [], stoppedAt: null, connected: false, gain: null };
         osc.frequency = {
             setValueAtTime(value) { osc.from = value; },
-            exponentialRampToValueAtTime(value, at) { osc.ramps.push({ to: value, at: at - AT }); },
+            exponentialRampToValueAtTime(value, when) { osc.ramps.push({ to: value, at: when - T }); },
         };
         osc.connect = function (target) { osc.connected = !!target; osc.gain = target; };
         osc.start = function () {};
-        osc.stop = function (at) { osc.stoppedAt = at - AT; };
+        osc.stop = function (when) { osc.stoppedAt = when - T; };
         made.push(osc);
         return osc;
     };
@@ -1548,7 +1562,7 @@ function fakeAudio() {
 }
 
 check('a shot is the laser: a square falling three octaves in a tenth of a second', () => {
-    const fake = fakeAudio();
+    const fake = fakeAudio(AT);
     global.AudioContext = fake.Context;
     const sound = require(path.join(SKILL, 'sound.js')).create(true);
     sound.shot();
@@ -1568,6 +1582,110 @@ check('a shot is the laser: a square falling three octaves in a tenth of a secon
     want(sound.ctx.state === 'running', 'a suspended context was left asleep, so the laser is silent');
     want(sound.ctx.resumed >= 1, 'resume() was never called on the sleeping context');
     global.AudioContext = undefined;
+});
+
+// A page with no WebAudio but with media elements: the road the robot falls back
+// to when the context will not wake. Every play() is written down.
+function fakeElementAudio() {
+    const played = [];
+    function FakeAudio(uri) {
+        this.uri = uri;
+        this.volume = 1;
+        this.currentTime = 0;
+        this.play = () => { played.push(this.uri); return Promise.resolve(); };
+    }
+    return { Audio: FakeAudio, played };
+}
+
+check('with no WebAudio the zap comes out of an audio element', () => {
+    const fake = fakeElementAudio();
+    const hadCtor = global.AudioContext;
+    const hadAudio = global.Audio;
+    const hadBtoa = global.btoa;
+    global.AudioContext = undefined;
+    global.webkitAudioContext = undefined;
+    global.Audio = fake.Audio;
+    if (!global.btoa) global.btoa = (text) => Buffer.from(text, 'binary').toString('base64');
+    delete require.cache[require.resolve(path.join(SKILL, 'sound.js'))];
+    const sound = require(path.join(SKILL, 'sound.js')).create(true);
+    sound.shot();
+    sound.boom();
+    want(fake.played.length === 2, 'two sounds made ' + fake.played.length + ' WAV players');
+    want(/^data:audio\/wav;base64,UklGR/.test(fake.played[0]),
+        'the player was handed "' + String(fake.played[0]).slice(0, 24) + '", not a WAV');
+    want(fake.played[0] !== fake.played[1], 'the laser and the boom share one player, so a shot cuts the last one off');
+    want(sound.report().elements === 2, 'the report says ' + sound.report().elements + ' elements');
+    sound.close();
+    global.AudioContext = hadCtor;
+    global.Audio = hadAudio;
+    if (!hadBtoa) delete global.btoa;
+    delete require.cache[require.resolve(path.join(SKILL, 'sound.js'))];
+});
+
+check('a context that will not wake sends the note to the element instead', () => {
+    const fake = fakeElementAudio();
+    const hadCtor = global.AudioContext;
+    const hadAudio = global.Audio;
+    const hadBtoa = global.btoa;
+    function Stuck() {
+        this.state = 'suspended';
+        this.currentTime = 0;
+        this.destination = {};
+        this.resume = () => {};                     // a resume that never lands
+        this.createOscillator = () => { throw new Error('scheduled on a sleeping context'); };
+        this.createGain = () => { throw new Error('scheduled on a sleeping context'); };
+    }
+    global.AudioContext = Stuck;
+    global.Audio = fake.Audio;
+    if (!global.btoa) global.btoa = (text) => Buffer.from(text, 'binary').toString('base64');
+    delete require.cache[require.resolve(path.join(SKILL, 'sound.js'))];
+    const sound = require(path.join(SKILL, 'sound.js')).create(true);
+    sound.shot();
+    sound.thump();
+    want(fake.played.length === 2, 'a sleeping context swallowed the notes: ' + fake.played.length + ' played');
+    want(sound.report().awake === false, 'the report calls a suspended context awake');
+    sound.close();
+    global.AudioContext = hadCtor;
+    global.Audio = hadAudio;
+    if (!hadBtoa) delete global.btoa;
+    delete require.cache[require.resolve(path.join(SKILL, 'sound.js'))];
+});
+
+check('leaving the game closes the context', () => {
+    let closed = 0;
+    const hadCtor = global.AudioContext;
+    function Ctor() {
+        this.state = 'running';
+        this.currentTime = 0;
+        this.destination = {};
+        this.close = () => { closed++; };
+    }
+    global.AudioContext = Ctor;
+    delete require.cache[require.resolve(path.join(SKILL, 'sound.js'))];
+    const sound = require(path.join(SKILL, 'sound.js')).create(true);
+    sound.ready();
+    sound.close();
+    want(closed === 1, 'the context was closed ' + closed + ' times, not once');
+    sound.close();
+    want(closed === 1, 'a second close closed it again');
+    global.AudioContext = hadCtor;
+    delete require.cache[require.resolve(path.join(SKILL, 'sound.js'))];
+});
+
+check('the Arcade sounds switch is the settings file', () => {
+    const SETTINGS = path.join(STORE, 'settings.json');
+    fs.mkdirSync(STORE, { recursive: true });
+    const had = fs.existsSync(SETTINGS) ? fs.readFileSync(SETTINGS, 'utf8') : null;
+    fs.writeFileSync(SETTINGS, JSON.stringify({ sound: false }));
+    want(live.reloadSettings() === false, 'a saved false was read as on');
+    want(live.sound.on === false, 'the sound object stayed on');
+    fs.writeFileSync(SETTINGS, JSON.stringify({ sound: true }));
+    want(live.reloadSettings() === true, 'a saved true was read as off');
+    fs.writeFileSync(SETTINGS, '{}');
+    want(live.reloadSettings() === true, 'a file with no sound key turned the sounds off');
+    fs.unlinkSync(SETTINGS);
+    want(live.reloadSettings() === true, 'with no file at all the sounds are off');
+    if (had !== null) fs.writeFileSync(SETTINGS, had);
 });
 
 check('with no audio on the robot the game still runs', () => {

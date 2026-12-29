@@ -116,7 +116,7 @@ From the [Store Guidelines](https://store.5x1.com/guidelines.html):
 
 The *test it on a real robot* box is ticked, and it is 1.7.1 that earned it: installed through
 BEacon and played on a physical Jibo (2026-12-28). Everything after that — 1.7.2, 1.7.3,
-1.8.0, 1.8.1, 1.8.2, 1.8.3 and 1.9.0 — runs in the 65-step harness that drives the framework's own event path,
+1.8.0, 1.8.1, 1.8.2, 1.8.3, 1.9.0 and 1.9.1 — runs in the 70-step harness that drives the framework's own event path,
 plus the ZIP check and the screenshot preview, and has not been back on the robot. Say exactly that in a PR to this Store: the robot run is the part a
 reviewer cares about, and overclaiming it would be worse than the gap.
 

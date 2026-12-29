@@ -25,6 +25,9 @@ var HEIGHT = game.HEIGHT;
 
 var STORE = '/opt/jibo/Knowledge/jibo-meteroids';
 var SCORES = STORE + '/score.json';
+// Set from BEacon's Settings page. The framework leaves the values here, not on
+// the jibo object: one file per skill, and a key that was never touched is absent.
+var SETTINGS = STORE + '/settings.json';
 
 var FONT = 'Proxima Nova Soft';
 var LIGHT = 'Proxima Nova Light';
@@ -251,12 +254,34 @@ class MeteroidsSkill extends BeSkill {
         done();
     }
 
+    // The switch on BEacon's Settings page is a boolean in settings.json; a key
+    // that was never touched is absent, and absent means on. jibo.settings is
+    // read as well because some builds put it there instead, but on the 5x1 image
+    // it is not a thing, so the file is the one that counts.
     reloadSettings() {
-        var live = {};
-        try { live = jibo.settings || {}; } catch (error) { live = {}; }
-        var on = live.sound === undefined || live.sound === null ? true : !!live.sound;
+        var on = true;
+        var saved = null;
+        try { saved = JSON.parse(fs.readFileSync(SETTINGS, 'utf8')); } catch (error) { saved = null; }
+        if (saved && typeof saved === 'object') {
+            if (saved.sound === false || saved.sound === 'false') on = false;
+            else if (saved.sound === true || saved.sound === 'true') on = true;
+        } else {
+            var live = {};
+            try { live = jibo.settings || {}; } catch (error) { live = {}; }
+            if (live && (live.sound === false || live.sound === 'false')) on = false;
+        }
+        if (this.sound) this.sound.close();
         this.sound = sound.create(on);
+        this.soundSaid = false;
         return on;
+    }
+
+    // One line, once a session, saying which road the sound took. If the game is
+    // quiet again, BEacon's Console has the answer in it instead of a guess.
+    announceSound() {
+        if (this.soundSaid || !this.sound) return;
+        this.soundSaid = true;
+        try { this.log.info('[sound] ' + JSON.stringify(this.sound.report())); } catch (error) { /* no log here */ }
     }
 
     // The file holds the three best rounds and the name that goes with the last
@@ -305,6 +330,8 @@ class MeteroidsSkill extends BeSkill {
         this.closed = true;
         this.stopLoop();
         this.dropField();
+        try { this.log.info('[sound] ' + JSON.stringify(this.sound.report())); } catch (error) { /* no log here */ }
+        if (this.sound) this.sound.close();
         try { jibo.tts.stop(); } catch (error) { /* already quiet */ }
         try { jibo.embodied.speech.stop(); } catch (error) { /* already quiet */ }
         this.view = null;
@@ -315,6 +342,7 @@ class MeteroidsSkill extends BeSkill {
     destroy(done) {
         this.stopLoop();
         this.dropField();
+        if (this.sound) this.sound.close();
         if (done) done();
     }
 
@@ -855,11 +883,13 @@ class MeteroidsSkill extends BeSkill {
             return this.typed();
         }
         this.sound.ready();
+        this.announceSound();
         if (this.paused) {
             this.resume();
             return 'resume';
         }
         var what = game.tap(this.state, this.now(), x);
+        if (what === 'start') this.sound.coin();
         if (what) this.advance(0);
         return what;
     }

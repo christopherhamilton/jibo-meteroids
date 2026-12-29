@@ -1,7 +1,7 @@
 # Meteroids — 5x1 / BEacon installer
 
 The 1979 arcade cabinet, as much of it as a face and one finger can carry:
-`jibo-meteroids-kit-1.9.0.zip`. The file name carries the version, so an older download
+`jibo-meteroids-kit-1.9.1.zip`. The file name carries the version, so an older download
 sitting in your Downloads folder can never be mistaken for this one.
 
 **The name.** *Asteroids* is Atari's trademark for its 1979 game, so this build is
@@ -21,18 +21,37 @@ score is worth more the smaller the thing you hit — 20 for a big rock, 50 for 
 
 1. Build the ZIP (or use the one already here): `sh tools/build.sh`
 2. On the Jibo, open BEacon: `http://<jibo-ip>:8123` → **Store** → **Upload ZIP** →
-   `jibo-meteroids-kit-1.9.0.zip`. Upload the ZIP file itself. On the zo.pub page click the
-   `jibo-meteroids-kit-1.9.0.zip` row, or use the direct link; do **not** use the page's *download
+   `jibo-meteroids-kit-1.9.1.zip`. Upload the ZIP file itself. On the zo.pub page click the
+   `jibo-meteroids-kit-1.9.1.zip` row, or use the direct link; do **not** use the page's *download
    all* button. That button wraps every file in a second ZIP, and BEacon refuses it with
    "ZIP needs one root manifest.json, optionally inside one folder" — the same message an
    unrelated ZIP gets, because what arrived has no `manifest.json` in it at all.
    The download is one file, no page and no buttons:
-   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.9.0.zip`. If the file in
+   `https://christopherhamilton.zo.space/meteroids/jibo-meteroids-kit-1.9.1.zip`. If the file in
    your Downloads folder will not install, open it and look at the top level: it must contain
    `manifest.json`, `icon.png` and a `meteroids` folder, and nothing else above them.
 3. Launch **Meteroids** from the menu, or say one of its phrases: "Hey Jibo, play
    meteroids", "meteroids", "meteoroids", "space rocks", "shoot the rocks", "rock
    blaster" or "meteor game".
+
+## 1.9.1 — the sound, made two ways
+
+The robot played the game in silence. Two things were wrong, and both are fixed here:
+
+- **The Arcade sounds switch did nothing.** The skill was looking for a setting the robot does not
+  have on its `jibo` object; the real value is a file BEacon writes,
+  `/opt/jibo/Knowledge/jibo-meteroids/settings.json`. It reads that now, so turning the switch off
+  really turns the sounds off, and no file at all means on.
+- **A sleeping audio context is silence with no error.** Chrome only lets a page make noise after
+  it has been touched, and until then hands back a *suspended* context that swallows every note
+  without complaining. So the sounds now take whichever road is open: the oscillators when the
+  context is awake, and a tiny generated `WAV` through an audio element when it is not. Same
+  pitches either way, one player per sound so two shots can overlap.
+
+The zap is also about twice as loud, and a round opens with a rising note, so you can hear whether
+the sound is working the moment you start playing rather than halfway through. Leaving the game now
+closes the audio context, which the 5x1 docs ask for. If it is *still* silent, BEacon's Console logs
+a `[sound]` line once a session with what the browser did — send me that line.
 
 ## 1.9.0 — the name is already on the robot
 
@@ -167,7 +186,7 @@ While a round is running the box is off, so a touch in that corner is a shot lik
 
 The ZIP has `manifest.json` and `icon.png` at the top plus one package folder one level
 down (`meteroids/`). BEacon's own check is the same one written down at docs.5x1.com/skills/anatomy;
-`node tools/check-zip.js ../jibo-meteroids-kit-1.9.0.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
+`node tools/check-zip.js ../jibo-meteroids-kit-1.9.1.zip` repeats it before an upload. A Phoenix build (`skill.json` + `app.json`) will not install here —
 that is a different platform.
 
 ## How you play it
@@ -259,11 +278,22 @@ One switch in BEacon, under **Meteroids → Settings**:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Arcade sounds | on | The laser on every shot, the knock on a break, the thump when a rock reaches you. The laser is a square wave dropping from 1600 Hz to 150 Hz in a tenth of a second; two quick taps overlap and give the doubled *bweh-bweh* of the cabinet. All of it is made in software — the kit ships no audio files. Chrome will not make a sound before the first touch, so the game is silent until you play. |
+| Arcade sounds | on | The rising note that opens a round, the laser on every shot, the knock on a break, the thump when a rock reaches you. The laser is a square wave dropping from 1600 Hz to 150 Hz in a tenth of a second; two quick taps overlap and give the doubled *bweh-bweh* of the cabinet. All of it is made in software — the kit ships no audio files. |
 
-`preview/laser.mp3` is those sounds rendered offline from the same numbers (three taps, a break,
-a thump), so the laser can be heard without installing anything. It is a preview, not part of
-the ZIP.
+The switch is stored by BEacon in `/opt/jibo/Knowledge/jibo-meteroids/settings.json`; with no file
+there the sounds are on.
+
+Sounds are made two ways so a quiet robot is less likely: Web Audio oscillators when the browser
+will let them run, and a small generated WAV played through an audio element when it will not —
+a browser hands back a *suspended* audio context outside a touch, and everything scheduled on one
+of those is silent with no error. Chrome will not make a sound before the first touch, so the game
+is quiet until you play. If it is still silent after that, open BEacon's Console: the skill logs
+one `[sound]` line per session saying which way the sound went (`notes` or `elements`) and what the
+audio context was doing.
+
+`preview/laser.mp3` is those sounds rendered offline from the same numbers (the start note, three
+taps, a break, a thump), so the arcade can be heard without installing anything. It is a preview,
+not part of the ZIP.
 
 ## Tuning it
 
@@ -373,9 +403,9 @@ That is what 1.7.2 fixed. The robot's own next complaint was the gun: touching t
 the face fired off to the right, because the shot was placed on the line to the nearest rock
 whatever the barrel was doing. 1.7.3 makes the barrel the thing that aims, so what the
 player sees and what the shot does are the same thing, 1.8.0 puts the choice of rock in
-the finger instead of in the game, 1.8.2 is the name only, 1.8.3 is the initials, and 1.9.0
-takes the initials off the robot's own list of people instead of off the face. **1.7.2,
-1.7.3, 1.8.0, 1.8.1, 1.8.2, 1.8.3 and 1.9.0 have not been on a robot**
+the finger instead of in the game, 1.8.2 is the name only, 1.8.3 is the initials, 1.9.0
+takes the initials off the robot's own list of people instead of off the face, and 1.9.1 is the
+sound. **1.7.2, 1.7.3, 1.8.0, 1.8.1, 1.8.2, 1.8.3, 1.9.0 and 1.9.1 have not been on a robot**
 — the first things to try are a touch on a rock you did not want (it should mark that rock and
 only that rock), a second touch before the swing finishes (it should go past), and the bottom
 line switching from `Tap a rock to take aim` to `Tap to fire`. Then the way out: the robot's
@@ -405,7 +435,7 @@ the harness covers.
 
 The Store does not take uploads: it lists public GitHub repositories and installs their
 latest release. `PUBLISHING.md` is the four-step version of that — files at the repo root, a
-release tagged `v1.9.0` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
+release tagged `v1.9.1` with this ZIP attached, a one-line pull request to `JRG5x1/store`,
 then a person reviews it. `banner.png` (1280 × 720) is the card picture the Store shows;
 `tools/build.sh` leaves it out of the ZIP, because the Store reads the README, the banner and
 the manifest from the release tag rather than from the download.

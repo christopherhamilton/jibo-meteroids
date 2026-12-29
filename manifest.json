@@ -1,6 +1,6 @@
 {
   "name": "Meteroids",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "supported": "3.2.0",
   "type": "skill",
   "menuButton": true,
